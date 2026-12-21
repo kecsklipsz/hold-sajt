@@ -1,0 +1,2066 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>HOLD-SAJT BRIGÁD 3D (v2.8 SAJT-GOURMET EDITION)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS (Ingyenes Peer-to-Peer Online Co-op) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- Three.js r160 ES Modules Importmap -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+    <!-- Betűtípusok -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #040610;
+            color: #f8fafc;
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .font-mono-num { font-family: 'JetBrains Mono', monospace; }
+        #game-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+        }
+        .glass {
+            background: rgba(9, 14, 29, 0.72);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        }
+        .glass-strong {
+            background: rgba(8, 12, 26, 0.92);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.45); border-radius: 999px; }
+        ::-webkit-scrollbar-thumb { background: rgba(251, 191, 36, 0.45); border-radius: 999px; }
+
+        /* Tiszta, minimális célkereszt (zéró szöveg!) */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 6px;
+            height: 6px;
+            transform: translate(-50%, -50%);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.92);
+            box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 8px rgba(56, 189, 248, 0.7);
+            pointer-events: none;
+            z-index: 15;
+            transition: transform 0.08s ease;
+        }
+
+        /* Kifáradás vörös szegélye */
+        #exhaust-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 8;
+            background: radial-gradient(circle at center, transparent 52%, rgba(225, 29, 72, 0.44) 100%);
+            opacity: 0;
+            transition: opacity 0.35s ease;
+        }
+
+        /* Sajt buff aura szegélyfény (roll nélkül!) */
+        #cheese-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 7;
+            opacity: 0;
+            transition: opacity 0.35s ease;
+        }
+
+        /* Lebegő feliratok */
+        @keyframes floatUp {
+            0% { transform: translate(-50%, 0) scale(0.85); opacity: 1; }
+            25% { transform: translate(-50%, -18px) scale(1.1); opacity: 1; }
+            100% { transform: translate(-50%, -62px) scale(0.95); opacity: 0; }
+        }
+        .popup-text {
+            position: fixed;
+            pointer-events: none;
+            z-index: 25;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 800;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+            animation: floatUp 0.9s ease-out forwards;
+        }
+
+        /* Sanyi bácsi beszélő portré animáció */
+        @keyframes mouthTalk {
+            0%, 100% { transform: scaleY(0.35); }
+            50% { transform: scaleY(1.2); }
+        }
+        .sanyi-talking #sanyi-mouth {
+            animation: mouthTalk 0.22s infinite;
+            transform-origin: center;
+        }
+    </style>
+</head>
+<body>
+    <!-- 3D VÁSZON -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- KIFÁRADÁS & SAJT AURA SZEGÉLYEK -->
+    <div id="exhaust-vignette"></div>
+    <div id="cheese-vignette"></div>
+
+    <!-- TISZTA CÉLKERESZT -->
+    <div id="crosshair" class="hidden"></div>
+
+    <!-- LEBEGŐ FELIRATOK RÉTEGE -->
+    <div id="popup-layer" class="fixed inset-0 pointer-events-none z-20 overflow-hidden"></div>
+
+    <!-- FŐ HUD RÉTEG -->
+    <div id="hud-root" class="hidden fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-3.5">
+
+        <!-- FELSŐ KOMPAKT SÁV -->
+        <div class="flex flex-wrap items-start justify-between gap-2">
+            <!-- Bal: Pénz + 5.000.000 Ft Tartozás + Csillagok -->
+            <div class="glass rounded-2xl px-3.5 py-2 flex items-center gap-3 sm:gap-4">
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider text-amber-300/80 font-extrabold">Egyenleg</div>
+                    <div id="hud-money" class="font-mono-num text-base sm:text-xl font-black text-amber-300 leading-tight">0 Ft</div>
+                </div>
+                <div class="h-7 w-px bg-slate-700/80"></div>
+                <div class="min-w-[130px] sm:min-w-[170px]">
+                    <div class="flex justify-between text-[10px] font-bold mb-0.5">
+                        <span class="text-rose-300 uppercase">Sanyi Tartozás</span>
+                        <span id="hud-debt-pct" class="font-mono-num text-rose-200">0%</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-950/90 rounded-full overflow-hidden border border-slate-700/70">
+                        <div id="hud-debt-bar" class="h-full bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-400 transition-all duration-300" style="width:0%"></div>
+                    </div>
+                    <div id="hud-debt-txt" class="text-[9px] font-mono-num text-slate-400 mt-0.5">0 / 5 000 000 Ft</div>
+                </div>
+                <div id="hud-stars-wrap" class="hidden items-center gap-1 bg-yellow-950/70 border border-yellow-400/40 px-2 py-1 rounded-xl">
+                    <span>⭐</span>
+                    <span id="hud-stars" class="font-mono-num text-xs font-extrabold text-yellow-200">0</span>
+                </div>
+            </div>
+
+            <!-- Közép: Hold Réteg HP + Aktív Mini-Event -->
+            <div class="flex flex-col items-center gap-1.5 flex-1 max-w-md mx-auto">
+                <div class="glass rounded-2xl px-4 py-2 w-full">
+                    <div class="flex justify-between items-center text-[11px] font-extrabold mb-1">
+                        <span id="hud-layer-name" class="text-amber-200 truncate">1/10 • Penészes Kéreg</span>
+                        <span id="hud-layer-hp" class="font-mono-num text-cyan-300">2 500 / 2 500 HP</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-950/90 rounded-full overflow-hidden border border-slate-700/70">
+                        <div id="hud-layer-bar" class="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-lime-400 transition-all duration-100" style="width:100%"></div>
+                    </div>
+                </div>
+                <!-- Mini-Event Banner -->
+                <div id="event-banner" class="hidden glass rounded-full px-4 py-1 border-amber-400/60 flex items-center gap-2 text-xs font-extrabold text-amber-200 animate-pulse">
+                    <span id="event-banner-text">☄️ SAJT-METEOR ZÁPOR!</span>
+                    <span id="event-banner-timer" class="font-mono-num text-white bg-amber-600/80 px-1.5 py-0.5 rounded-full text-[10px]">25s</span>
+                </div>
+            </div>
+
+            <!-- Jobb: Kompakt Menü Gombok -->
+            <div class="glass pointer-events-auto rounded-2xl p-1.5 flex items-center gap-1.5">
+                <button id="btn-open-fridge" class="px-2.5 py-1.5 rounded-xl bg-yellow-500/20 hover:bg-yellow-500/35 border border-yellow-400/40 text-yellow-200 text-xs font-extrabold transition active:scale-95">
+                    🧀 Hűtő <span class="opacity-70">[I]</span>
+                </button>
+                <button id="btn-open-skills" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 text-xs font-extrabold transition active:scale-95">
+                    🌳 Skill <span class="opacity-70">[TAB]</span>
+                </button>
+                <button id="btn-open-char" class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-600/60 text-slate-200 text-xs font-extrabold transition active:scale-95">
+                    🤡/⚙️ <span class="opacity-70">[C]</span>
+                </button>
+                <button id="btn-open-coop" class="px-2.5 py-1.5 rounded-xl bg-indigo-600/80 hover:bg-indigo-500 border border-indigo-400/50 text-white text-xs font-extrabold transition active:scale-95 flex items-center gap-1.5">
+                    <span id="coop-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+                    <span>Co-op <span class="opacity-75">[M]</span></span>
+                </button>
+            </div>
+        </div>
+
+        <!-- KÖZÉPSŐ RÉSZ: SANYI BÁCSI RÁDIÓ + INTERAKCIÓ PROMPT -->
+        <div class="flex-1 flex flex-col items-center justify-end pb-3 gap-2">
+            <!-- Toast értesítés -->
+            <div id="toast-box" class="hidden glass rounded-full px-4 py-1.5 text-xs font-extrabold text-white border transition-all"></div>
+
+            <!-- Interakció Prompt ([E] / [R]) -->
+            <div id="interact-prompt" class="hidden glass-strong rounded-2xl px-4 py-2 border-amber-400/50 text-xs sm:text-sm font-extrabold text-amber-100 flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-mono-num font-black">E</span>
+                <span id="interact-text">Interakció</span>
+            </div>
+        </div>
+
+        <!-- ALSÓ SÁV: SANYI RÁDIÓ (BAL) + SAJT QUICKBAR (KÖZÉP) + FŐ STÁTUSZ PANEL (JOBB ALSÓ) -->
+        <div class="flex items-end justify-between gap-3">
+            <!-- BAL ALSÓ: SANYI BÁCSI RÁDIÓ ÜZENET (TTS NÉLKÜL) -->
+            <div id="sanyi-radio" class="hidden glass-strong rounded-2xl p-2.5 w-72 sm:w-80 border-amber-500/40 flex items-center gap-3">
+                <div class="w-12 h-12 shrink-0 rounded-xl bg-amber-950/90 border border-amber-400/50 flex items-center justify-center overflow-hidden">
+                    <svg viewBox="0 0 64 64" class="w-11 h-11">
+                        <circle cx="32" cy="34" r="22" fill="#f5c6a5"/>
+                        <path d="M10 26 Q32 6 54 26 Z" fill="#475569"/>
+                        <rect x="8" y="23" width="48" height="6" rx="3" fill="#334155"/>
+                        <circle cx="24" cy="33" r="3" fill="#0f172a"/>
+                        <circle cx="40" cy="33" r="3" fill="#0f172a"/>
+                        <path d="M19 41 Q32 37 45 41 Q38 45 32 43 Q26 45 19 41 Z" fill="#cbd5e1"/>
+                        <ellipse id="sanyi-mouth" cx="32" cy="48" rx="6" ry="3.5" fill="#7f1d1d"/>
+                    </svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div class="text-[10px] font-black uppercase tracking-wider text-amber-400">📻 Sanyi bácsi (Rádió)</div>
+                    <div id="sanyi-text" class="text-xs text-slate-100 leading-snug font-semibold mt-0.5"></div>
+                </div>
+            </div>
+
+            <!-- KÖZÉP ALSÓ: 6-SLOTOS SAJT-GOURMET QUICKBAR [1]-[6] -->
+            <div class="flex flex-col items-center gap-1.5 mx-auto">
+                <div id="hud-buffs" class="hidden flex flex-wrap justify-center gap-1.5 max-w-md"></div>
+                <div id="hud-cheese-bar" class="glass pointer-events-auto rounded-2xl p-1.5 flex items-center gap-1.5"></div>
+            </div>
+
+            <!-- JOBB ALSÓ SAROK: LETISZTULT KOMPAKT GLASSMORPHISM HUD -->
+            <div class="glass rounded-2xl p-3 w-64 sm:w-72 space-y-2.5 ml-auto">
+                <div class="flex items-center justify-between gap-2">
+                    <div id="hud-tool-name" class="text-xs font-extrabold text-amber-200 truncate">🔨 Rozsdás Sajt-Kalapács</div>
+                    <div class="shrink-0 flex items-center gap-1 bg-cyan-950/80 border border-cyan-400/40 px-2 py-0.5 rounded-lg text-[11px] font-mono-num font-bold text-cyan-200">
+                        <span>🥫</span>
+                        <span id="hud-cans">1/10</span>
+                        <span class="text-[10px] text-cyan-400 font-sans font-black">[Q]</span>
+                    </div>
+                </div>
+
+                <!-- Energia (Stamina) -->
+                <div>
+                    <div class="flex justify-between text-[10px] font-bold mb-0.5">
+                        <span class="text-emerald-300 uppercase tracking-wider">⚡ Energia</span>
+                        <span id="hud-stam-txt" class="font-mono-num text-emerald-200">100 / 100</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-950/90 rounded-full overflow-hidden border border-slate-700/70">
+                        <div id="hud-stam-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-75" style="width:100%"></div>
+                    </div>
+                </div>
+
+                <!-- Hátizsák -->
+                <div>
+                    <div class="flex justify-between text-[10px] font-bold mb-0.5">
+                        <span class="text-amber-300 uppercase tracking-wider">🎒 Hátizsák</span>
+                        <span id="hud-bag-txt" class="font-mono-num text-amber-200">0 / 50</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-950/90 rounded-full overflow-hidden border border-slate-700/70">
+                        <div id="hud-bag-bar" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-100" style="width:0%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- INDÍTÓ KÉPERNYŐ -->
+    <div id="start-overlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+        <div class="glass-strong rounded-3xl p-6 sm:p-8 max-w-lg w-full text-center">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-extrabold uppercase tracking-wider mb-3">
+                🧀 3D FPS • SAJT-GOURMET • ONLINE CO-OP (v2.8)
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-yellow-200 to-cyan-300 bg-clip-text text-transparent mb-2">
+                HOLD-SAJT BRIGÁD 3D
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-300 mb-5 leading-relaxed">
+                Te és a broskid <strong class="text-rose-300">5 000 000 Ft</strong> albérlettel tartoztok Sanyi bácsinak!
+                Összetákoltatok egy rakétát, hogy lekaparjátok a hatalmas penészes Hold-Sajtot, beolvasszátok a kemencében, és különleges sajtokkal turbózzátok fel magatokat!
+            </p>
+            <div class="grid grid-cols-2 gap-2 text-left text-xs text-slate-300 bg-slate-900/75 border border-slate-700/70 rounded-2xl p-3.5 mb-5">
+                <div><strong class="text-amber-300">WASD / SHIFT:</strong> Mozgás / Sprint</div>
+                <div><strong class="text-amber-300">SPACE:</strong> Pattogós ugrás</div>
+                <div><strong class="text-cyan-300">Bal klikk:</strong> Hold kaparás</div>
+                <div><strong class="text-cyan-300">E / R / Q:</strong> Gépek / SAJT-BULL</div>
+                <div><strong class="text-yellow-300">1–6 / I:</strong> Sajt Evés / Hűtő</div>
+                <div><strong class="text-fuchsia-300">TAB / C / M / V:</strong> Skill / Gfx / Co-op / 3rd</div>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <button id="btn-start-cutscene" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950 font-black text-sm shadow-xl transition active:scale-95">
+                    🚀 Indítás (Sztorival)
+                </button>
+                <button id="btn-start-fast" class="py-3 px-5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-extrabold text-sm transition active:scale-95">
+                    ⚡ Azonnal Bázisra
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CUTSCENE FELIRAT & ÁTUGRÁS -->
+    <div id="cutscene-bar" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2">
+        <div id="cutscene-caption" class="glass-strong rounded-2xl px-5 py-3 text-sm sm:text-base font-bold text-amber-100 max-w-xl text-center"></div>
+        <button id="btn-skip-cutscene" class="px-4 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-slate-600 text-xs font-bold text-slate-300">
+            Átugrás [SPACE]
+        </button>
+    </div>
+
+    <!-- SAJT-HŰTŐ MODAL [I] -->
+    <div id="modal-fridge" class="hidden fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
+        <div class="glass-strong rounded-3xl p-5 sm:p-6 max-w-3xl w-full max-h-[90vh] flex flex-col">
+            <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-700/70">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-black text-yellow-300">🧀 SAJT-HŰTŐ (KÜLÖNLEGES SAJTOK)</h2>
+                    <p class="text-xs text-slate-400">Üsd a Holdat ritka sajtokért! Megeheted őket itt, vagy játék közben az [1]–[6] gombokkal.</p>
+                </div>
+                <button id="close-fridge" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold">✕</button>
+            </div>
+            <div id="fridge-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto pr-1"></div>
+        </div>
+    </div>
+
+    <!-- SKILL TREE MODAL [TAB / B] -->
+    <div id="modal-skills" class="hidden fixed inset-0 z-40 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
+        <div class="glass-strong rounded-3xl p-5 sm:p-6 max-w-5xl w-full max-h-[92vh] flex flex-col">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-700/70">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-black text-amber-300">🌳 SKILL TREE (4 ÁGÚ FEJLESZTÉSFA)</h2>
+                    <p class="text-xs text-slate-400">Co-opban minden fejlesztés 100%-ban közös! Oldd fel a Nyomva Tartást és a Teleszkópos Nyelet!</p>
+                </div>
+                <div class="flex items-center gap-3">
+                    <span id="skill-money" class="font-mono-num text-sm font-black text-amber-300 bg-slate-900 px-3 py-1.5 rounded-xl border border-amber-500/40">0 Ft</span>
+                    <span id="skill-stars" class="font-mono-num text-sm font-black text-yellow-200 bg-yellow-950/80 px-3 py-1.5 rounded-xl border border-yellow-400/40">⭐ 0</span>
+                    <button id="close-skills" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold">✕</button>
+                </div>
+            </div>
+            <div class="relative flex-1 overflow-auto rounded-2xl bg-slate-950/60 border border-slate-800 p-4">
+                <svg id="skill-svg" class="absolute inset-0 w-full h-full pointer-events-none z-0"></svg>
+                <div id="skill-grid" class="relative z-10 grid grid-cols-1 md:grid-cols-4 gap-4 min-w-[720px]"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- KARAKTER, GRAFIKA & BEÁLLÍTÁSOK MODAL [C] -->
+    <div id="modal-char" class="hidden fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
+        <div class="glass-strong rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto space-y-4">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-700/70">
+                <h2 class="text-lg font-black text-white">🤡 Karakter & ⚙️ Beállítások</h2>
+                <button id="close-char" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold">✕</button>
+            </div>
+
+            <!-- Goofy Karakter -->
+            <div class="space-y-3 bg-slate-900/70 p-3.5 rounded-2xl border border-slate-700/70">
+                <div class="text-xs font-extrabold uppercase text-cyan-300">Goofy Karakter (Co-op & [V] 3rd-Person)</div>
+                <div>
+                    <label class="text-[11px] text-slate-400 font-bold">Neved</label>
+                    <input id="char-name" type="text" maxlength="14" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none focus:border-cyan-400">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-[11px] text-slate-400 font-bold">Ruha színe</label>
+                        <input id="char-color" type="color" class="w-full h-10 mt-1 rounded-xl bg-slate-950 border border-slate-700 cursor-pointer">
+                    </div>
+                    <div>
+                        <label class="text-[11px] text-slate-400 font-bold">Fejfedő</label>
+                        <select id="char-hat" class="w-full h-10 mt-1 bg-slate-950 border border-slate-700 rounded-xl px-2 text-xs font-bold text-white">
+                            <option value="propeller">🧢 Propeller Sapka</option>
+                            <option value="hardhat">⛑️ Munkás Sisak</option>
+                            <option value="crown">👑 Sajt-Korona</option>
+                            <option value="plunger">🪠 WC-Pumpa</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Grafika & Egér -->
+            <div class="space-y-3 bg-slate-900/70 p-3.5 rounded-2xl border border-slate-700/70">
+                <div class="text-xs font-extrabold uppercase text-amber-300">Grafika & Irányítás</div>
+                <div>
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span>Egér érzékenység</span>
+                        <span id="sens-val" class="font-mono-num text-cyan-300">1.0x</span>
+                    </div>
+                    <input id="sens-slider" type="range" min="0.2" max="2.5" step="0.1" value="1.0" class="w-full accent-cyan-400">
+                </div>
+                <div>
+                    <div class="text-xs font-bold mb-1.5">Grafikai minőség (Bloom + Árnyékok)</div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button data-gfx="KÖZEPES" class="gfx-btn py-2 rounded-xl text-xs font-extrabold border border-slate-700 bg-slate-800">KÖZEPES</button>
+                        <button data-gfx="MAGAS" class="gfx-btn py-2 rounded-xl text-xs font-extrabold border border-slate-700 bg-slate-800">MAGAS</button>
+                        <button data-gfx="ULTRA" class="gfx-btn py-2 rounded-xl text-xs font-extrabold border border-amber-400 bg-amber-500/25 text-amber-200">ULTRA</button>
+                    </div>
+                </div>
+                <button id="btn-mute" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold">🔊 Hangok: BE</button>
+            </div>
+
+            <!-- Mentés Export / Import / Törlés -->
+            <div class="space-y-2 bg-slate-900/70 p-3.5 rounded-2xl border border-slate-700/70">
+                <div class="text-xs font-extrabold uppercase text-emerald-300">Mentés (Export / Import)</div>
+                <div class="flex gap-2">
+                    <button id="btn-export" class="flex-1 py-2 rounded-xl bg-emerald-700/80 hover:bg-emerald-600 text-xs font-extrabold">📋 Mentés Másolása</button>
+                    <button id="btn-import" class="flex-1 py-2 rounded-xl bg-indigo-700/80 hover:bg-indigo-600 text-xs font-extrabold">📥 Importálás</button>
+                </div>
+                <input id="import-box" type="text" placeholder="Illeszd be ide a mentéskódot..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono-num text-slate-200">
+                <button id="btn-wipe" class="w-full py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-700/60 text-rose-200 text-xs font-bold">🗑️ Teljes mentés törlése</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ONLINE CO-OP MODAL [M] -->
+    <div id="modal-coop" class="hidden fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass-strong rounded-3xl p-5 sm:p-6 max-w-md w-full space-y-4">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-700/70">
+                <div>
+                    <h2 class="text-lg font-black text-white">🌐 ONLINE CO-OP (100% KÖZÖS)</h2>
+                    <p class="text-xs text-slate-400">Közös pénz, Skill Tree, Hold-Sajt és Kávézó!</p>
+                </div>
+                <button id="close-coop" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold">✕</button>
+            </div>
+            <div id="coop-status" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300">
+                Állapot: Szóló mód
+            </div>
+            <div class="bg-slate-900/70 border border-slate-700/70 rounded-2xl p-3.5 space-y-2.5">
+                <div class="text-xs font-extrabold text-cyan-300 uppercase">1. Szoba létrehozása (Host)</div>
+                <button id="btn-host" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 text-white font-extrabold text-sm">🚀 Szoba Létrehozása</button>
+                <div id="host-code-wrap" class="hidden flex items-center justify-between bg-slate-950 border border-cyan-500/40 rounded-xl px-3 py-2">
+                    <span id="host-code" class="font-mono-num text-xl font-black tracking-widest text-cyan-300">----</span>
+                    <button id="btn-copy-code" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">📋 Másolás</button>
+                </div>
+            </div>
+            <div class="bg-slate-900/70 border border-slate-700/70 rounded-2xl p-3.5 space-y-2">
+                <div class="text-xs font-extrabold text-fuchsia-300 uppercase">2. Csatlakozás broskihoz</div>
+                <div class="flex gap-2">
+                    <input id="join-input" type="text" maxlength="4" placeholder="KÓD" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono-num text-center text-base font-black uppercase tracking-widest text-white">
+                    <button id="btn-join" class="px-4 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white font-extrabold text-sm">Belépés</button>
+                </div>
+            </div>
+            <button id="btn-disconnect" class="hidden w-full py-2 rounded-xl bg-rose-900/80 text-rose-100 text-xs font-bold">🔌 Kapcsolat bontása</button>
+        </div>
+    </div>
+
+    <script type="module">
+    import * as THREE from "three";
+    import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+    import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+    import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+
+    // =========================================================================
+    // 1. KONSTANSOK, RÉTEGEK, SKILLEK, KÜLÖNLEGES SAJTOK
+    // =========================================================================
+    const SAVE_KEY = "hold_sajt_brigad_v28";
+    const DEBT_GOAL = 5000000;
+    const BASE_LIMIT = 36.2;
+    const PLAYER_RADIUS = 0.65;
+    const MOON_POS = new THREE.Vector3(0, 9.5, -14);
+    const MOON_RADIUS = 11.5;
+
+    const SPECIAL_CHEESES = [
+        { id: "mozzarella", key: "1", icon: "⚡", name: "Villám-Mozzarella", rarity: "Gyakori", weight: 32, dur: 20, color: 0x38bdf8, badge: "text-cyan-300 border-cyan-500/40 bg-cyan-950/80", desc: "20 mp-ig 0 Stamina költség és +60% mozgási sebesség!" },
+        { id: "cheddar",    key: "2", icon: "🔥", name: "Habanero Chili-Cheddar", rarity: "Gyakori", weight: 28, dur: 15, color: 0xf97316, badge: "text-orange-300 border-orange-500/40 bg-orange-950/80", desc: "15 mp-ig 3× csapás-sebzés és lángoló szikrák minden ütésnél!" },
+        { id: "emmental",   key: "3", icon: "🎈", name: "Hélium Emmentáli", rarity: "Különleges", weight: 18, dur: 25, color: 0xfef08a, badge: "text-yellow-200 border-yellow-400/40 bg-yellow-950/80", desc: "25 mp-ig 2.5× szuperugrás, alacsony gravitáció és +60% hatótáv!" },
+        { id: "roquefort",  key: "4", icon: "🍄", name: "Ősi Kéksajt (Roquefort)", rarity: "Ritka", weight: 11, dur: 18, color: 0xa855f7, badge: "text-purple-300 border-purple-500/40 bg-purple-950/80", desc: "18 mp-ig 4× Sajt-Ft érték, +100% Stamina és pszichedelikus aura!" },
+        { id: "parmesan",   key: "5", icon: "🧲", name: "Gravitációs Parmezán", rarity: "Ritka", weight: 8,  dur: 25, color: 0x10b981, badge: "text-emerald-300 border-emerald-500/40 bg-emerald-950/80", desc: "25 mp-ig Auto-Olvasztás (azonnali Ft, nem telik a hátizsák) + meteor-mágnes!" },
+        { id: "camembert",  key: "6", icon: "👑", name: "Arany Camembert", rarity: "Ultra Ritka", weight: 3, dur: 12, color: 0xfacc15, badge: "text-amber-200 border-amber-400/60 bg-amber-950/90", desc: "12 mp-ig ISTEN MÓD: 5× sebzés, végtelen Stamina, 100% kritikus + arany konfetti!" }
+    ];
+
+    const LAYERS = [
+        { name: "1/10 • Penészes Kéreg",        hp: 2500,          reward: 1,      crust: "#4d5d42", cheese: 0xfacc15 },
+        { name: "2/10 • Száraz Trappista",      hp: 22000,         reward: 4,      crust: "#6b5e4c", cheese: 0xfde047 },
+        { name: "3/10 • Füstölt Karaván",       hp: 180000,        reward: 16,     crust: "#5c4033", cheese: 0xf59e0b },
+        { name: "4/10 • Érlelt Cheddar-Páncél", hp: 1600000,       reward: 65,     crust: "#7c2d12", cheese: 0xfb923c },
+        { name: "5/10 • Kéksajt-Kvarc Héj",     hp: 18000000,      reward: 260,    crust: "#1e3a5f", cheese: 0x38bdf8 },
+        { name: "6/10 • Parmezán-Gránit",       hp: 220000000,     reward: 1100,   crust: "#3f3f46", cheese: 0xe2e8f0 },
+        { name: "7/10 • Obszidián-Brie",        hp: 2800000000,    reward: 4800,   crust: "#1e1b4b", cheese: 0xc084fc },
+        { name: "8/10 • Plazma-Gouda",          hp: 36000000000,   reward: 22000,  crust: "#4a044e", cheese: 0xf472b6 },
+        { name: "9/10 • Kvantum-Ementáli",      hp: 520000000000,  reward: 110000, crust: "#064e3b", cheese: 0x34d399 },
+        { name: "10/10 • Az Ősi Sajt-Mag",      hp: 8000000000000, reward: 600000, crust: "#451a03", cheese: 0xfef08a }
+    ];
+
+    const SKILLS = [
+        // 1. ÁG: ERŐ & SZERSZÁM
+        { id: "dmg",      branch: 0, row: 0, icon: "🔨", name: "Véső Ereje",       desc: "Növeli a csapás sebzését és új 3D szerszámokat old fel!", base: 30,   mult: 1.52, max: 40, req: null },
+        { id: "hold",     branch: 0, row: 1, icon: "🖱️", name: "Nyomva Tartás",    desc: "Feloldja a bal klikk nyomva tartásával történő kaparást!", base: 120,  mult: 1,    max: 1,  req: "dmg" },
+        { id: "range",    branch: 0, row: 2, icon: "📏", name: "Teleszkópos Nyél", desc: "Növeli a Hold elérését (7.5m -> 36m) és a 3D nyelet!", base: 160,  mult: 1.65, max: 8,  req: "hold" },
+        { id: "crit",     branch: 0, row: 3, icon: "⚡", name: "Kritikus Csapás",  desc: "+3.5% esély 5× sebzésre minden ütésnél.", base: 350,  mult: 1.62, max: 18, req: "range" },
+        // 2. ÁG: ÁLLÓKÉPESSÉG
+        { id: "maxStam",  branch: 1, row: 0, icon: "💪", name: "Max Energia",      desc: "+35 maximális Stamina minden szinten.", base: 45,   mult: 1.58, max: 20, req: null },
+        { id: "stamEff",  branch: 1, row: 1, icon: "🪶", name: "Hatékony Lendítés",desc: "Kevesebb Staminát fogyaszt egy csapás.", base: 140,  mult: 1.65, max: 12, req: "maxStam" },
+        { id: "stamRegen",branch: 1, row: 2, icon: "🔋", name: "Lassú Regeneráció",desc: "Enyhén gyorsítja a természetes Stamina töltést.", base: 280,  mult: 1.75, max: 15, req: "stamEff" },
+        { id: "splash",   branch: 1, row: 3, icon: "💥", name: "5. Ütés Hullám",   desc: "Minden 5. csapás hatalmas bónusz sebzést okoz.", base: 900,  mult: 1.72, max: 15, req: "stamRegen" },
+        // 3. ÁG: HÁTIZSÁK & AUTOMATA
+        { id: "bag",      branch: 2, row: 0, icon: "🎒", name: "Nagyobb Hátizsák", desc: "+65% sajt fér el nálad olvasztás előtt.", base: 55,   mult: 1.62, max: 25, req: null },
+        { id: "value",    branch: 2, row: 1, icon: "💰", name: "Sajt-Árfolyam",    desc: "+45% több Ft minden beolvasztott sajtért.", base: 180,  mult: 1.56, max: 30, req: "bag" },
+        { id: "auto",     branch: 2, row: 2, icon: "🤖", name: "3D Bányász Drón",  desc: "Önálló 3D drónok keringenek a Hold körül és kaparnak!", base: 650,  mult: 1.85, max: 10, req: "value" },
+        { id: "autoMelt", branch: 2, row: 3, icon: "🔥", name: "Csőpostás Kohó",   desc: "Automatikusan olvasztja a hátizsákod 15%-át / 5mp.", base: 3200, mult: 2.1,  max: 5,  req: "auto" },
+        // 4. ÁG: PRESTIGE (ARANY SAJT-CSILLAGOK)
+        { id: "pDmg",     branch: 3, row: 0, icon: "⭐", name: "Csillag-Erő",      desc: "3× ÖSSZES sebzés szintenként! (Prestige)", base: 1,    mult: 2.0,  max: 10, req: null, star: true },
+        { id: "pVal",     branch: 3, row: 1, icon: "🌟", name: "Arany-Árfolyam",   desc: "2.5× ÖSSZES Ft bevétel szintenként! (Prestige)", base: 1,    mult: 2.0,  max: 10, req: "pDmg", star: true },
+        { id: "pLuck",    branch: 3, row: 2, icon: "🧀", name: "Gourmet Szerencse",desc: "Duplázza a ritka megehető sajtok esélyét!", base: 2,    mult: 2.2,  max: 5,  req: "pVal", star: true }
+    ];
+
+    const TOOL_NAMES = [
+        "🔨 Rozsdás Sajt-Kalapács",
+        "⛏️ Titán Véső-Csákány",
+        "🔧 Pneumatikus Légkalapács",
+        "🔥 Plazma Sajt-Vágó Fűrész",
+        "🌀 Kvantum Gravitációs Kalapács",
+        "🌌 Kozmikus Hold-Aprító Omega"
+    ];
+
+    // =========================================================================
+    // 2. JÁTÉK ÁLLAPOT (STATE) & SEGÉDFÜGGVÉNYEK
+    // =========================================================================
+    let state = {
+        money: 0,
+        totalEarned: 0,
+        stars: 0,
+        layer: 0,
+        layerHp: LAYERS[0].hp,
+        bag: 0,
+        cans: 1,
+        cafeUnlocked: false,
+        stamina: 100,
+        exhausted: false,
+        skills: {},
+        cheeseInv: { mozzarella: 1, cheddar: 1, emmental: 0, roquefort: 0, parmesan: 0, camembert: 0 },
+        profile: { name: "Broski", color: "#38bdf8", hat: "propeller" },
+        settings: { sens: 1.0, gfx: "ULTRA", muted: false }
+    };
+    SKILLS.forEach(s => state.skills[s.id] = 0);
+
+    let buffDrink = 0, buffCafe = 0, hitCounter = 0;
+    const cheeseBuffs = { mozzarella: 0, cheddar: 0, emmental: 0, roquefort: 0, parmesan: 0, camembert: 0 };
+
+    function fmt(n) {
+        if (n < 1000) return Math.floor(n).toString();
+        const suf = ["", "e", "M", "Mrd", "B", "Brd", "T"];
+        const t = Math.floor(Math.log10(Math.abs(n)) / 3);
+        if (t <= 0) return Math.floor(n).toString();
+        const v = n / Math.pow(10, t * 3);
+        return v.toFixed(v < 10 ? 2 : 1).replace(".", ",") + " " + (suf[t] || `e${t*3}`);
+    }
+    function sk(id) { return state.skills[id] || 0; }
+    function getSkillCost(s) { return Math.floor(s.base * Math.pow(s.mult, sk(s.id))); }
+    function getDamage() {
+        const base = (1 + sk("dmg") * 2.5) * Math.pow(1.26, sk("dmg"));
+        const pMult = Math.pow(3, sk("pDmg"));
+        const cafeMult = buffCafe > 0 ? 1.5 : 1;
+        const chiliMult = cheeseBuffs.cheddar > 0 ? 3 : 1;
+        const godMult = cheeseBuffs.camembert > 0 ? 5 : 1;
+        return Math.max(1, Math.floor(base * pMult * cafeMult * chiliMult * godMult));
+    }
+    function getReach() {
+        const base = 7.5 + sk("range") * 3.56;
+        return cheeseBuffs.emmental > 0 ? base * 1.6 : base;
+    }
+    function getMaxBag() { return Math.floor(50 * Math.pow(1.65, sk("bag"))); }
+    function getMaxStamina() { return 100 + sk("maxStam") * 35; }
+    function getStaminaRegen() { return 0.6 + sk("stamRegen") * 0.25; }
+    function getSwingStamCost() { return Math.max(1.0, 4.0 * Math.pow(0.88, sk("stamEff"))); }
+    function getValueMult() {
+        const roqMult = cheeseBuffs.roquefort > 0 ? 4 : 1;
+        return (1 + sk("value") * 0.45) * Math.pow(2.5, sk("pVal")) * roqMult;
+    }
+    function hasInfStamina() { return buffCafe > 0 || cheeseBuffs.mozzarella > 0 || cheeseBuffs.camembert > 0; }
+    function getToolTier() { return Math.min(5, Math.floor(sk("dmg") / 6)); }
+
+    // =========================================================================
+    // 3. WEBAUDIO SZINTETIZÁTOR (NINCS TTS!)
+    // =========================================================================
+    class SFX {
+        constructor() { this.ctx = null; }
+        init() {
+            if (!this.ctx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) this.ctx = new AC();
+            }
+            if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+        }
+        tone(type, f1, f2, dur, vol, delay = 0) {
+            if (state.settings.muted) return;
+            this.init();
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime + delay;
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(f1, now);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + dur);
+            g.gain.setValueAtTime(vol, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(now); osc.stop(now + dur + 0.01);
+        }
+        hit(crit) { this.tone(crit ? "sine" : "triangle", crit ? 520 : 210, crit ? 180 : 85, 0.08, crit ? 0.13 : 0.09); }
+        radioBeep() { this.tone("sine", 920, 920, 0.04, 0.05); this.tone("sine", 1240, 1240, 0.05, 0.04, 0.05); }
+        vending() { this.tone("square", 220, 140, 0.08, 0.08); this.tone("triangle", 480, 320, 0.1, 0.08, 0.1); }
+        drink() { this.tone("sine", 340, 760, 0.25, 0.1); this.tone("triangle", 520, 880, 0.15, 0.07, 0.18); }
+        eatCheese() {
+            this.tone("triangle", 190, 95, 0.07, 0.14, 0.0);
+            this.tone("square", 260, 120, 0.06, 0.09, 0.09);
+            this.tone("triangle", 220, 100, 0.08, 0.13, 0.18);
+            this.tone("sine", 540, 860, 0.18, 0.08, 0.26);
+        }
+        melt() { this.tone("sawtooth", 140, 380, 0.25, 0.08); this.tone("sine", 660, 990, 0.2, 0.09, 0.15); }
+        upgrade() { [523, 659, 784].forEach((f, i) => this.tone("sine", f, f * 1.02, 0.14, 0.09, i * 0.05)); }
+        honk() { this.tone("sawtooth", 390, 360, 0.16, 0.11); this.tone("sawtooth", 490, 460, 0.16, 0.09, 0.02); }
+        rat() { this.tone("triangle", 900, 1600, 0.09, 0.09); }
+    }
+    const sfx = new SFX();
+
+    // =========================================================================
+    // 4. THREE.JS r160 NEXT-GEN RENDERER, BLOOM & PROCEDURÁLIS HDRI
+    // =========================================================================
+    const canvas = document.getElementById("game-canvas");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x040610);
+    scene.fog = new THREE.FogExp2(0x050816, 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 350);
+    camera.rotation.order = "YXZ";
+    scene.add(camera);
+
+    // UnrealBloom EffectComposer biztonságos fallbackkel
+    let composer = null, bloomPass = null, useBloom = true;
+    try {
+        composer = new EffectComposer(renderer);
+        composer.addPass(new RenderPass(scene, camera));
+        bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.42, 0.6, 0.72);
+        composer.addPass(bloomPass);
+    } catch (e) {
+        composer = null;
+        useBloom = false;
+    }
+
+    // Procedurális PMREM HDRI tükröződés környezet
+    try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color(0x0b1228);
+        const l1 = new THREE.Mesh(new THREE.SphereGeometry(6, 16, 16), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+        l1.position.set(18, 22, 12); envScene.add(l1);
+        const l2 = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 16), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        l2.position.set(-20, 14, -18); envScene.add(l2);
+        const l3 = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 16), new THREE.MeshBasicMaterial({ color: 0xc084fc }));
+        l3.position.set(0, 26, -24); envScene.add(l3);
+        scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+        pmrem.dispose();
+    } catch (e) {}
+
+    // Fények
+    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.65);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
+    sunLight.position.set(28, 42, 24);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 5;
+    sunLight.shadow.camera.far = 120;
+    const d = 44;
+    sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    // =========================================================================
+    // 5. ÉGBOLT: KÖDFELHŐ, CSILLAGOK, GYŰRŰS GÁZÓRIÁS, FÖLD, HULLÓCSILLAGOK
+    // =========================================================================
+    // Csillagmező + lebegő űrpor
+    const starGeo = new THREE.BufferGeometry();
+    const starPos = new Float32Array(2200 * 3);
+    const starCol = new Float32Array(2200 * 3);
+    const palette = [new THREE.Color(0xffffff), new THREE.Color(0x93c5fd), new THREE.Color(0xfde68a), new THREE.Color(0xe879f9)];
+    for (let i = 0; i < 2200; i++) {
+        const r = 110 + Math.random() * 140;
+        const th = Math.random() * Math.PI * 2;
+        const ph = Math.acos(2 * Math.random() - 1);
+        starPos[i*3] = r * Math.sin(ph) * Math.cos(th);
+        starPos[i*3+1] = Math.abs(r * Math.cos(ph)) + 6;
+        starPos[i*3+2] = r * Math.sin(ph) * Math.sin(th);
+        const c = palette[i % palette.length];
+        starCol[i*3] = c.r; starCol[i*3+1] = c.g; starCol[i*3+2] = c.b;
+    }
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    starGeo.setAttribute("color", new THREE.BufferAttribute(starCol, 3));
+    const starField = new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 0.75, vertexColors: true, transparent: true, opacity: 0.9 }));
+    scene.add(starField);
+
+    // Lebegő űrpor a bázison
+    const dustGeo = new THREE.BufferGeometry();
+    const dustPos = new Float32Array(300 * 3);
+    for (let i = 0; i < 300; i++) {
+        dustPos[i*3] = (Math.random() - 0.5) * 70;
+        dustPos[i*3+1] = 0.5 + Math.random() * 14;
+        dustPos[i*3+2] = (Math.random() - 0.5) * 70;
+    }
+    dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+    const spaceDust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xfde047, size: 0.12, transparent: true, opacity: 0.55 }));
+    scene.add(spaceDust);
+
+    // Gyűrűs Gázóriás
+    const gasGiant = new THREE.Group();
+    gasGiant.position.set(-75, 48, -110);
+    gasGiant.add(new THREE.Mesh(new THREE.SphereGeometry(18, 32, 32), new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x3b0764, roughness: 0.7 })));
+    const ggRing = new THREE.Mesh(new THREE.RingGeometry(23, 35, 48), new THREE.MeshBasicMaterial({ color: 0xf0abfc, side: THREE.DoubleSide, transparent: true, opacity: 0.45 }));
+    ggRing.rotation.x = Math.PI * 0.42; ggRing.rotation.y = 0.3;
+    gasGiant.add(ggRing);
+    scene.add(gasGiant);
+
+    // Felkelő Föld
+    const earth = new THREE.Mesh(
+        new THREE.SphereGeometry(11, 28, 28),
+        new THREE.MeshStandardMaterial({ color: 0x2563eb, emissive: 0x0c4a6e, roughness: 0.5 })
+    );
+    earth.position.set(68, 34, -95);
+    scene.add(earth);
+
+    // Hullócsillag
+    const shootingStar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.01, 7, 6),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    shootingStar.visible = false;
+    scene.add(shootingStar);
+    let shootTimer = 4, shootVel = new THREE.Vector3();
+
+    // =========================================================================
+    // 6. 75x75 HOLD-BÁZIS + SZILÁRD ÜTKÖZÉSVIZSGÁLAT (NINCS TURBO GENERÁTOR!)
+    // =========================================================================
+    const colliders = []; // { type:'box', minX, maxX, minZ, maxZ } vagy { type:'cyl', x, z, r }
+    function addBoxCol(cx, cz, w, d) { colliders.push({ type: "box", minX: cx - w/2, maxX: cx + w/2, minZ: cz - d/2, maxZ: cz + d/2 }); }
+    function addCylCol(x, z, r) { colliders.push({ type: "cyl", x, z, r }); }
+
+    function resolveCollisions(pos, r) {
+        pos.x = Math.max(-BASE_LIMIT, Math.min(BASE_LIMIT, pos.x));
+        pos.z = Math.max(-BASE_LIMIT, Math.min(BASE_LIMIT, pos.z));
+        for (const c of colliders) {
+            if (c.type === "cyl") {
+                const dx = pos.x - c.x, dz = pos.z - c.z;
+                const dist = Math.hypot(dx, dz);
+                const minD = c.r + r;
+                if (dist < minD && dist > 0.0001) {
+                    const push = (minD - dist) / dist;
+                    pos.x += dx * push;
+                    pos.z += dz * push;
+                }
+            } else {
+                const closestX = Math.max(c.minX, Math.min(pos.x, c.maxX));
+                const closestZ = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+                const dx = pos.x - closestX, dz = pos.z - closestZ;
+                const distSq = dx * dx + dz * dz;
+                if (distSq < r * r) {
+                    const dist = Math.sqrt(distSq);
+                    if (dist > 0.0001) {
+                        const push = (r - dist) / dist;
+                        pos.x += dx * push;
+                        pos.z += dz * push;
+                    } else {
+                        pos.z += r;
+                    }
+                }
+            }
+        }
+    }
+
+    // Procedurális PBR padló textúra (járólapozott 75x75 bázis)
+    const tileC = document.createElement("canvas"); tileC.width = 512; tileC.height = 512;
+    const tCtx = tileC.getContext("2d");
+    tCtx.fillStyle = "#1e293b"; tCtx.fillRect(0, 0, 512, 512);
+    tCtx.strokeStyle = "#334155"; tCtx.lineWidth = 6;
+    for (let i = 0; i <= 512; i += 128) {
+        tCtx.beginPath(); tCtx.moveTo(i, 0); tCtx.lineTo(i, 512); tCtx.stroke();
+        tCtx.beginPath(); tCtx.moveTo(0, i); tCtx.lineTo(512, i); tCtx.stroke();
+    }
+    for (let i = 0; i < 600; i++) {
+        tCtx.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.06)";
+        tCtx.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
+    }
+    const floorTex = new THREE.CanvasTexture(tileC);
+    floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+    floorTex.repeat.set(16, 16);
+
+    const floorMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(75, 75),
+        new THREE.MeshStandardMaterial({ map: floorTex, bumpMap: floorTex, bumpScale: 0.08, roughness: 0.72, metalness: 0.25 })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    // Sárga biztonsági szegély a 75x75 bázis körül
+    const borderMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5, metalness: 0.3 });
+    [[0, -37.2, 75, 0.6], [0, 37.2, 75, 0.6], [-37.2, 0, 0.6, 75], [37.2, 0, 0.6, 75]].forEach(([x, z, w, d]) => {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d), borderMat);
+        b.position.set(x, 0.25, z); b.receiveShadow = true; scene.add(b);
+    });
+
+    // 8 Kivilágított Lámpaoszlop volumetrikus fénykúppal + ütközéssel
+    const lampCoords = [[-22, -22], [22, -22], [-28, 0], [28, 0], [-22, 22], [22, 22], [0, 28], [0, -32]];
+    const coneMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.06, side: THREE.DoubleSide, depthWrite: false });
+    lampCoords.forEach(([lx, lz]) => {
+        const g = new THREE.Group();
+        g.position.set(lx, 0, lz);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 9, 10), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3 }));
+        pole.position.y = 4.5; pole.castShadow = true; g.add(pole);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        bulb.position.y = 9.1; g.add(bulb);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(4.2, 9, 16, 1, true), coneMat);
+        cone.position.y = 4.5; g.add(cone);
+        scene.add(g);
+        addCylCol(lx, lz, 0.45);
+    });
+
+    // =========================================================================
+    // 7. HATALMAS 3D HOLD-SAJT (VALÓS IDEJŰ KOPÓ CANVASTEXTURE)
+    // =========================================================================
+    const moonCanvas = document.createElement("canvas");
+    moonCanvas.width = 512; moonCanvas.height = 512;
+    const moonCtx = moonCanvas.getContext("2d");
+    const moonTex = new THREE.CanvasTexture(moonCanvas);
+
+    function resetMoonTexture() {
+        const L = LAYERS[state.layer] || LAYERS[0];
+        moonCtx.fillStyle = L.crust;
+        moonCtx.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 240; i++) {
+            moonCtx.fillStyle = i % 2 === 0 ? "rgba(0,0,0,0.22)" : "rgba(255,255,255,0.08)";
+            moonCtx.beginPath();
+            moonCtx.arc(Math.random() * 512, Math.random() * 512, 4 + Math.random() * 22, 0, Math.PI * 2);
+            moonCtx.fill();
+        }
+        moonTex.needsUpdate = true;
+    }
+
+    function scrapeMoonUV(u, v) {
+        const L = LAYERS[state.layer] || LAYERS[0];
+        const x = u * 512, y = (1 - v) * 512;
+        const hex = "#" + L.cheese.toString(16).padStart(6, "0");
+        moonCtx.fillStyle = hex;
+        moonCtx.beginPath();
+        moonCtx.arc(x, y, 12 + Math.random() * 8, 0, Math.PI * 2);
+        moonCtx.fill();
+        moonTex.needsUpdate = true;
+    }
+
+    const moonMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(MOON_RADIUS, 48, 48),
+        new THREE.MeshStandardMaterial({ map: moonTex, bumpMap: moonTex, bumpScale: 0.35, roughness: 0.78, metalness: 0.1 })
+    );
+    moonMesh.position.copy(MOON_POS);
+    moonMesh.castShadow = true;
+    moonMesh.receiveShadow = true;
+    scene.add(moonMesh);
+    addCylCol(MOON_POS.x, MOON_POS.z, MOON_RADIUS - 0.8);
+
+    // =========================================================================
+    // 8. INTERAKTÍV 3D ÁLLOMÁSOK (KEMENCE, SAJT-BULL, KÁVÉZÓ, PRESTIGE SILÓ)
+    // =========================================================================
+    const stations = [];
+    const animRefs = { gears: [], pistons: [], steam: [], cafeCup: null, cafeLights: [], cafeCordon: null, radar: null, rocket: null, furnaceGlow: null };
+
+    // 8A. IPARI 3D SAJT-OLVASZTÓ KEMENCE (-16, 4)
+    const furnace = new THREE.Group();
+    furnace.position.set(-16, 0, 4);
+    furnace.rotation.y = Math.PI * 0.35;
+    const fBody = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.6, 3.8), new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8, metalness: 0.4 }));
+    fBody.position.y = 1.8; fBody.castShadow = true; fBody.receiveShadow = true; furnace.add(fBody);
+    const fFunnel = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 0.7, 1.3, 16), new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.8, roughness: 0.3 }));
+    fFunnel.position.y = 4.2; furnace.add(fFunnel);
+    const fChimney = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 3.6, 12), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 }));
+    fChimney.position.set(-1.3, 4.8, -1.0); furnace.add(fChimney);
+    const fGlow = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.5, 0.2), new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf97316, emissiveIntensity: 2.2 }));
+    fGlow.position.set(0, 1.4, 1.9); furnace.add(fGlow);
+    animRefs.furnaceGlow = fGlow;
+    for (let i = -0.9; i <= 0.9; i += 0.45) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.9 }));
+        bar.position.set(i, 1.4, 2.02); furnace.add(bar);
+    }
+    // Forgó réz fogaskerekek + dugattyú
+    for (let side of [-2.3, 2.3]) {
+        const gear = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.16, 8, 12), new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.85, roughness: 0.25 }));
+        gear.position.set(side, 2.0, 0); gear.rotation.y = Math.PI / 2; furnace.add(gear);
+        animRefs.gears.push(gear);
+    }
+    const fPiston = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.5, 10), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9 }));
+    fPiston.position.set(1.5, 3.8, 0.8); furnace.add(fPiston);
+    animRefs.pistons.push({ mesh: fPiston, baseY: 3.8 });
+    scene.add(furnace);
+    addBoxCol(-16, 4, 4.8, 4.6);
+    stations.push({ id: "furnace", pos: new THREE.Vector3(-16, 0, 4), range: 5.5, label: () => `🔥 Sajt-Olvasztó Kemence ([E] Beolvasztás: ${fmt(state.bag)} sajt)` });
+
+    // 8B. 3D SAJT-BULL ENERGIAITAL AUTOMATA (15, 5)
+    const vending = new THREE.Group();
+    vending.position.set(15, 0, 5);
+    vending.rotation.y = -Math.PI * 0.35;
+    const vBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.2, 2.0), new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.75, roughness: 0.25 }));
+    vBody.position.y = 2.1; vBody.castShadow = true; vending.add(vBody);
+    const vHeader = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.65, 0.12), new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x06b6d4, emissiveIntensity: 1.8 }));
+    vHeader.position.set(0, 3.7, 1.0); vending.add(vHeader);
+    const vGlass = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.2, 0.08), new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.9 }));
+    vGlass.position.set(0, 2.1, 1.02); vending.add(vGlass);
+    const canColors = [0x06b6d4, 0xfacc15, 0xec4899, 0x22c55e];
+    for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 4; c++) {
+            const can = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.36, 10), new THREE.MeshStandardMaterial({ color: canColors[c], emissive: canColors[c], emissiveIntensity: 0.5, metalness: 0.8 }));
+            can.position.set(-0.68 + c * 0.45, 1.45 + r * 0.62, 0.72);
+            vending.add(can);
+        }
+    }
+    scene.add(vending);
+    addBoxCol(15, 5, 3.0, 2.8);
+    stations.push({ id: "vending", pos: new THREE.Vector3(15, 0, 5), range: 5.0, label: () => `🥫 SAJT-BULL Automata: [E] 1 db (15 Ft) | [R] 5-ös csomag (65 Ft)` });
+
+    // 8C. VALÓDI 3D SANYI BÁCSI KÁVÉZÓJA (-17, 19) - NEM FA DOBOZ!
+    const cafe = new THREE.Group();
+    cafe.position.set(-17, 0, 19);
+    cafe.rotation.y = Math.PI * 0.65;
+    const cMain = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.4, 5.2), new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.6 }));
+    cMain.position.y = 2.2; cMain.castShadow = true; cMain.receiveShadow = true; cafe.add(cMain);
+    const cWindow = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.2, 0.14), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0xf59e0b, emissiveIntensity: 0.15, transparent: true, opacity: 0.55, roughness: 0.1 }));
+    cWindow.position.set(0, 2.1, 2.62); cafe.add(cWindow);
+    animRefs.cafeLights.push(cWindow.material);
+    // Csíkos napellenző
+    for (let i = 0; i < 6; i++) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.15, 1.8), new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xdc2626 : 0xffffff }));
+        stripe.position.set(-2.75 + i * 1.1, 3.55, 3.35);
+        stripe.rotation.x = 0.28;
+        cafe.add(stripe);
+    }
+    // Neon tábla & forgó 3D kávéscsésze a tetőn
+    const cNeon = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.7, 0.2), new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.1 }));
+    cNeon.position.set(0, 4.85, 2.4); cafe.add(cNeon);
+    animRefs.cafeLights.push(cNeon.material);
+    const cupGroup = new THREE.Group();
+    cupGroup.position.set(0, 5.8, 0);
+    cupGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.65, 1.1, 16), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 })));
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.1, 8, 12), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    handle.position.set(0.85, 0, 0); cupGroup.add(handle);
+    cafe.add(cupGroup);
+    animRefs.cafeCup = cupGroup;
+
+    // Bisztró asztalok & napernyők
+    [[-2.2, 4.8], [2.2, 4.8]].forEach(([tx, tz]) => {
+        const tbl = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.1, 16), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+        tbl.position.set(tx, 1.0, tz); cafe.add(tbl);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.0, 8), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+        leg.position.set(tx, 0.5, tz); cafe.add(leg);
+        const umbPole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.5, 8), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+        umbPole.position.set(tx, 2.1, tz); cafe.add(umbPole);
+        const umb = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.55, 12), new THREE.MeshStandardMaterial({ color: 0xea580c }));
+        umb.position.set(tx, 3.4, tz); cafe.add(umb);
+    });
+    // Vörös kordon zár amíg nincs feloldva
+    const cordon = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.25, 0.25), new THREE.MeshStandardMaterial({ color: 0xe11d48, emissive: 0x9f1239 }));
+    cordon.position.set(0, 1.0, 3.8); cafe.add(cordon);
+    animRefs.cafeCordon = cordon;
+    scene.add(cafe);
+    addBoxCol(-17, 19, 7.6, 6.2);
+    stations.push({ id: "cafe", pos: new THREE.Vector3(-17, 0, 19), range: 7.2, label: () => state.cafeUnlocked ? "☕ Sanyi Kávézója ([E] Eszpresszó: +50% Sebzés & Végtelen Stamina 45mp - 250 Ft)" : "🔒 Sanyi Kávézója ([E] Megnyitás: 1 500 Ft)" });
+
+    // 8D. PRESTIGE RAKÉTA-SILÓ (18, 19)
+    const silo = new THREE.Group();
+    silo.position.set(18, 0, 19);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4.2, 0.7, 20), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 }));
+    pad.position.y = 0.35; silo.add(pad);
+    const rocket = new THREE.Group();
+    rocket.position.y = 3.2;
+    rocket.add(new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 4.5, 16), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.75, roughness: 0.2 })));
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.8, 16), new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.5 }));
+    nose.position.y = 3.15; rocket.add(nose);
+    silo.add(rocket);
+    animRefs.rocket = rocket;
+    const radar = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.5, 14), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.8 }));
+    radar.position.set(-3.2, 3.5, 0); radar.rotation.z = 0.7; silo.add(radar);
+    animRefs.radar = radar;
+    scene.add(silo);
+    addCylCol(18, 19, 4.3);
+    stations.push({ id: "silo", pos: new THREE.Vector3(18, 0, 19), range: 6.5, label: () => state.layer >= 3 ? `🚀 Prestige Rakéta-Siló ([E] Kilövés: +${Math.max(1, state.layer - 2)} ⭐ Csillag)` : "🔒 Prestige Rakéta-Siló (4. Hold-rétegnél nyílik meg!)" });
+
+    function updateCafeVisuals() {
+        animRefs.cafeCordon.visible = !state.cafeUnlocked;
+        animRefs.cafeLights.forEach(m => m.emissiveIntensity = state.cafeUnlocked ? 1.8 : 0.08);
+    }
+
+    // =========================================================================
+    // 9. 6 FELTURBÓZOTT 3D KÉZISZERSZÁM + BAL KÉZ SAJT-BULL & SAJT EVÉS
+    // =========================================================================
+    const fpsTool = new THREE.Group();
+    fpsTool.position.set(0.46, -0.38, -0.68);
+    camera.add(fpsTool);
+
+    const drinkCan = new THREE.Group();
+    drinkCan.add(new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.22, 16), new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.9, metalness: 0.85, roughness: 0.18 })));
+    drinkCan.add(new THREE.Mesh(new THREE.CylinderGeometry(0.067, 0.067, 0.06, 16), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.7 })));
+    drinkCan.position.set(-0.38, -0.65, -0.55);
+    drinkCan.visible = false;
+    camera.add(drinkCan);
+
+    const eatCheeseMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.9, roughness: 0.45 });
+    const eatCheeseMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 3), eatCheeseMat);
+    eatCheeseMesh.position.set(-0.36, -0.65, -0.52);
+    eatCheeseMesh.visible = false;
+    camera.add(eatCheeseMesh);
+
+    let toolParts = {}, builtToolKey = "", toolSwing = 0, drinkAnim = 0, eatAnim = 0, walkBob = 0, honkSpin = 0, recoilPitch = 0;
+
+    function rebuildTool() {
+        const tier = getToolTier();
+        const key = `${tier}_${sk("range")}`;
+        if (key === builtToolKey) return;
+        builtToolKey = key;
+        while (fpsTool.children.length) fpsTool.remove(fpsTool.children[0]);
+        toolParts = {};
+
+        const handleLen = 0.52 + sk("range") * 0.055;
+        const handleMat = new THREE.MeshStandardMaterial({ color: tier >= 3 ? 0x1e293b : 0x78350f, metalness: tier >= 3 ? 0.85 : 0.2, roughness: 0.4 });
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, handleLen, 10), handleMat);
+        handle.position.y = handleLen * 0.35;
+        fpsTool.add(handle);
+
+        const topY = handleLen * 0.85;
+        if (tier === 0) {
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.14), new THREE.MeshStandardMaterial({ color: 0x78716c, metalness: 0.65, roughness: 0.65 }));
+            head.position.y = topY; fpsTool.add(head);
+        } else if (tier === 1) {
+            const head = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.38, 6), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9, roughness: 0.2 }));
+            head.rotation.z = Math.PI / 2; head.position.y = topY; fpsTool.add(head);
+        } else if (tier === 2) {
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.32, 12), new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.8, roughness: 0.25 }));
+            body.position.y = topY; fpsTool.add(body);
+            const tip = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.24, 8), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.95 }));
+            tip.position.y = topY + 0.24; fpsTool.add(tip);
+            toolParts.piston = tip;
+        } else if (tier === 3) {
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.44, 0.18), new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xf97316, emissiveIntensity: 2.2 }));
+            blade.position.y = topY + 0.14; fpsTool.add(blade);
+            toolParts.plasma = blade;
+        } else if (tier === 4) {
+            const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 2.0 }));
+            core.position.y = topY + 0.08; fpsTool.add(core);
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.02, 8, 24), new THREE.MeshBasicMaterial({ color: 0x7dd3fc }));
+            ring.position.y = topY + 0.08; fpsTool.add(ring);
+            toolParts.rings = [ring];
+        } else {
+            const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 2.6 }));
+            core.position.y = topY + 0.1; fpsTool.add(core);
+            toolParts.rings = [];
+            [0x38bdf8, 0xc084fc, 0xfacc15].forEach((col, i) => {
+                const r = new THREE.Mesh(new THREE.TorusGeometry(0.22 + i * 0.04, 0.018, 8, 24), new THREE.MeshBasicMaterial({ color: col }));
+                r.position.y = topY + 0.1; fpsTool.add(r);
+                toolParts.rings.push(r);
+            });
+        }
+        document.getElementById("hud-tool-name").textContent = TOOL_NAMES[tier];
+    }
+
+    // =========================================================================
+    // 10. GOOFY KARAKTER AVATAROK (SAJÁT + CO-OP BROSKI)
+    // =========================================================================
+    function createGoofyAvatar(colorHex, hatType) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.85, 8, 14), new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45 }));
+        body.position.y = 0.9; body.castShadow = true; g.add(body);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 16), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 }));
+        head.position.y = 1.75; head.castShadow = true; g.add(head);
+        // Googly szemek
+        [-0.16, 0.16].forEach((ex, i) => {
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+            eye.position.set(ex, 1.82, 0.36); g.add(eye);
+            const pup = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+            pup.position.set(ex + (i === 0 ? 0.03 : -0.02), 1.82 + (i === 0 ? 0.02 : -0.02), 0.45); g.add(pup);
+        });
+        const hatG = new THREE.Group(); hatG.position.y = 2.15;
+        if (hatType === "propeller") {
+            hatG.add(new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xef4444 })));
+            const prop = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.04, 0.12), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+            prop.position.y = 0.42; hatG.add(prop); hatG.userData.prop = prop;
+        } else if (hatType === "hardhat") {
+            hatG.add(new THREE.Mesh(new THREE.SphereGeometry(0.44, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xfacc15 })));
+        } else if (hatType === "crown") {
+            hatG.add(new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.32, 0.35, 6), new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xb45309 })));
+        } else {
+            hatG.add(new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.25, 10), new THREE.MeshStandardMaterial({ color: 0xef4444 })));
+            const st = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.75, 8), new THREE.MeshStandardMaterial({ color: 0x92400e }));
+            st.position.y = 0.45; hatG.add(st);
+        }
+        g.add(hatG); g.userData.hatG = hatG;
+        return g;
+    }
+
+    let myAvatar = createGoofyAvatar(state.profile.color, state.profile.hat);
+    myAvatar.visible = false;
+    scene.add(myAvatar);
+    let peerAvatar = null;
+
+    // 3D Bányász Drónok
+    const drones3D = [];
+    function syncDrones() {
+        const want = sk("auto");
+        while (drones3D.length < want) {
+            const d = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.5 }));
+            scene.add(d);
+            drones3D.push({ mesh: d, angle: Math.random() * Math.PI * 2, timer: 0.5 });
+        }
+        while (drones3D.length > want) scene.remove(drones3D.pop().mesh);
+    }
+
+    // 3D Cutscene Rakéta
+    const cutRocket = new THREE.Group();
+    cutRocket.add(new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.0, 4.2, 14), new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.7 })));
+    const crNose = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.6, 14), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+    crNose.position.y = 2.9; cutRocket.add(crNose);
+    cutRocket.visible = false;
+    scene.add(cutRocket);
+
+    // =========================================================================
+    // 11. 3D SZILÁNKOK, MINI-EVENTEK & ARANY PENÉSZ-PATTANÁSOK
+    // =========================================================================
+    const shards = [], eventObjs = [];
+    let activeEvent = null, nextEventTimer = 55;
+    const shardGeo = new THREE.TetrahedronGeometry(0.18, 0);
+
+    function spawnShards(pos, hex, count = 6) {
+        for (let i = 0; i < count; i++) {
+            const m = new THREE.Mesh(shardGeo, new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.45 }));
+            m.position.copy(pos); scene.add(m);
+            shards.push({ mesh: m, vel: new THREE.Vector3((Math.random()-0.5)*7, 2+Math.random()*5, (Math.random()-0.5)*7), life: 0.85 });
+        }
+    }
+
+    function spawnPimple() {
+        const dir = new THREE.Vector3((Math.random()-0.5)*1.2, (Math.random()-0.5)*0.8, 0.8 + Math.random()*0.4).normalize();
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.65, 14, 14), new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 2.0 }));
+        m.position.copy(MOON_POS).addScaledVector(dir, MOON_RADIUS + 0.2);
+        scene.add(m);
+        eventObjs.push({ kind: "pimple", mesh: m });
+    }
+
+    function startMiniEvent() {
+        eventObjs.forEach(o => scene.remove(o.mesh)); eventObjs.length = 0;
+        const types = [
+            { type: "meteor",  label: "☄️ SAJT-METEOR ZÁPOR! Szedd össze a meteorokat!", dur: 24 },
+            { type: "rats",    label: "🐀 ŰR-PATKÁNY INVÁZIÓ! Csapd le őket!", dur: 25 },
+            { type: "gravity", label: "🎈 GRAVITÁCIÓS ZAVAR! Szuperugrás + buborékok!", dur: 22 },
+            { type: "gold",    label: "✨ ARANY LÁZ! Arany Penész-Pattanások a Holdon!", dur: 20 }
+        ];
+        const pick = types[Math.floor(Math.random() * types.length)];
+        activeEvent = { ...pick, time: pick.dur };
+        document.getElementById("event-banner-text").textContent = pick.label;
+        document.getElementById("event-banner").classList.remove("hidden");
+        sanyiSay(pick.label);
+
+        if (pick.type === "meteor" || pick.type === "gravity") {
+            for (let i = 0; i < 8; i++) {
+                const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 1.5 }));
+                m.position.set((Math.random()-0.5)*46, pick.type === "gravity" ? 4 + Math.random()*5 : 1.0, 2 + Math.random()*24);
+                scene.add(m);
+                eventObjs.push({ kind: pick.type === "meteor" ? "meteor" : "bubble", mesh: m });
+            }
+        } else if (pick.type === "rats") {
+            for (let i = 0; i < 6; i++) {
+                const rat = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 1.3), new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xbe185d, emissiveIntensity: 0.9 }));
+                rat.position.set((Math.random()-0.5)*36, 0.4, 4 + Math.random()*22);
+                scene.add(rat);
+                eventObjs.push({ kind: "rat", mesh: rat, vel: new THREE.Vector3((Math.random()-0.5)*6, 0, (Math.random()-0.5)*6) });
+            }
+        } else {
+            for (let i = 0; i < 6; i++) spawnPimple();
+        }
+    }
+
+    // =========================================================================
+    // 12. JÁTÉKOS MOZGÁS, ZERO-TILT KAMERA, POINTER LOCK & BÁNYÁSZAT
+    // =========================================================================
+    const player = { pos: new THREE.Vector3(0, 1.75, 16), vel: new THREE.Vector3(), yaw: 0, pitch: 0, onGround: true, thirdPerson: false };
+    const keys = {};
+    let isLocked = false, lockIgnoreCount = 0, isMouseDown = false, lastMineTime = 0, lastStamUse = 0;
+    let gameStarted = false, inCutscene = false, cutsceneT = 0, nearStation = null;
+
+    function lockPointer() {
+        if (!gameStarted || inCutscene) return;
+        if (document.querySelector("#modal-skills:not(.hidden), #modal-char:not(.hidden), #modal-coop:not(.hidden), #modal-fridge:not(.hidden)")) return;
+        canvas.requestPointerLock();
+    }
+
+    document.addEventListener("pointerlockchange", () => {
+        isLocked = document.pointerLockElement === canvas;
+        if (isLocked) lockIgnoreCount = 4; // Első 4 hibás frame eldobása
+        document.getElementById("crosshair").classList.toggle("hidden", !isLocked);
+    });
+
+    document.addEventListener("mousemove", (e) => {
+        if (!isLocked) return;
+        if (lockIgnoreCount > 0) { lockIgnoreCount--; return; }
+        if (Math.abs(e.movementX) > 120 || Math.abs(e.movementY) > 120) return; // Spike szűrő
+        const sens = 0.0022 * state.settings.sens;
+        player.yaw -= e.movementX * sens;
+        player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - e.movementY * sens));
+    });
+
+    canvas.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        sfx.init();
+        if (!isLocked) { lockPointer(); return; }
+        isMouseDown = true;
+        tryMine(true);
+    });
+    window.addEventListener("mouseup", () => { isMouseDown = false; });
+
+    const raycaster = new THREE.Raycaster();
+    function tryMine(isClick) {
+        if (!isLocked || inCutscene) return;
+        if (!isClick && sk("hold") === 0) return; // Nyomva tartás zárolva amíg nincs feloldva!
+        const now = performance.now();
+        if (now - lastMineTime < 150) return;
+
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+
+        // Először ellenőrizzük az Űr-Patkányokat és Arany Pattanásokat
+        const evMeshes = eventObjs.filter(e => e.kind === "rat" || e.kind === "pimple").map(e => e.mesh);
+        if (evMeshes.length) {
+            const eHits = raycaster.intersectObjects(evMeshes, false);
+            if (eHits.length && eHits[0].distance <= getReach() + 4) {
+                const idx = eventObjs.findIndex(e => e.mesh === eHits[0].object);
+                const ev = eventObjs[idx];
+                const bonus = Math.max(80, Math.floor(getDamage() * 18 * getValueMult()));
+                state.money += bonus; state.totalEarned += bonus;
+                spawnShards(ev.mesh.position, 0xfacc15, 8);
+                scene.remove(ev.mesh); eventObjs.splice(idx, 1);
+                if (ev.kind === "rat") { sfx.rat(); showPopup(`🐀 +${fmt(bonus)} Ft!`, "#f472b6"); }
+                else { sfx.hit(true); showPopup(`✨ ARANY KRIT! +${fmt(bonus)} Ft!`, "#fde047"); dropSpecialCheese(true); }
+                toolSwing = 1; recoilPitch = 0.025; lastMineTime = now; updateHUD(); return;
+            }
+        }
+
+        const hits = raycaster.intersectObject(moonMesh, false);
+        if (!hits.length || hits[0].distance > getReach()) return; // Valós hatótáv, zéró szöveg a célkereszten!
+
+        const cost = getSwingStamCost();
+        if (state.stamina < cost && !hasInfStamina()) { state.exhausted = true; return; }
+        if (!hasInfStamina()) {
+            state.stamina = Math.max(0, state.stamina - cost);
+            lastStamUse = now;
+            if (state.stamina <= 0) state.exhausted = true;
+        }
+
+        lastMineTime = now;
+        toolSwing = 1;
+        recoilPitch = 0.02;
+        hitCounter++;
+
+        const isCrit = cheeseBuffs.camembert > 0 || Math.random() < (0.04 + sk("crit") * 0.035);
+        let dmg = getDamage() * (isCrit ? 5 : 1);
+        if (sk("splash") > 0 && hitCounter % 5 === 0) dmg *= (1 + sk("splash") * 0.6);
+        applyMoonHit(Math.floor(dmg), hits[0].uv, hits[0].point, isCrit, false);
+    }
+
+    function dropSpecialCheese(guaranteed = false) {
+        const chance = 0.07 * Math.pow(2, sk("pLuck"));
+        if (!guaranteed && hitCounter % 18 !== 0 && Math.random() >= chance) return;
+        const totalW = SPECIAL_CHEESES.reduce((a, c) => a + c.weight, 0);
+        let r = Math.random() * totalW, picked = SPECIAL_CHEESES[0];
+        for (const c of SPECIAL_CHEESES) { r -= c.weight; if (r <= 0) { picked = c; break; } }
+        state.cheeseInv[picked.id] = (state.cheeseInv[picked.id] || 0) + 1;
+        showToast(`🧀 Ritka sajt: ${picked.icon} ${picked.name}! [${picked.key}]`, "border-yellow-400/60 text-yellow-200");
+        renderCheeseBar();
+    }
+
+    function eatSpecialCheese(idx) {
+        const c = SPECIAL_CHEESES[idx];
+        if (!c) return;
+        if ((state.cheeseInv[c.id] || 0) <= 0) {
+            showToast(`🧀 Nincs ${c.icon} ${c.name} a hűtődben!`, "border-slate-500 text-slate-300");
+            return;
+        }
+        state.cheeseInv[c.id]--;
+        cheeseBuffs[c.id] = c.dur;
+        if (c.id === "roquefort" || c.id === "mozzarella" || c.id === "camembert") {
+            state.stamina = getMaxStamina(); state.exhausted = false;
+        }
+        eatCheeseMat.color.setHex(c.color);
+        eatCheeseMat.emissive.setHex(c.color);
+        eatAnim = 0.85;
+        sfx.eatCheese();
+        showToast(`${c.icon} ${c.name} megeve! (${c.dur} mp)`, "border-yellow-400/70 text-yellow-100");
+        renderCheeseBar();
+        if (!document.getElementById("modal-fridge").classList.contains("hidden")) renderFridgeModal();
+        updateHUD();
+        saveGame();
+    }
+
+    function applyMoonHit(dmg, uv, point, isCrit, fromPeer) {
+        if (uv) scrapeMoonUV(uv.x, uv.y);
+        if (point) {
+            const col = cheeseBuffs.camembert > 0 ? 0xfde047 : (cheeseBuffs.cheddar > 0 ? 0xf97316 : LAYERS[state.layer].cheese);
+            spawnShards(point, col, cheeseBuffs.camembert > 0 ? 12 : (isCrit ? 9 : 4));
+        }
+        state.layerHp -= dmg;
+        const maxB = getMaxBag();
+        const gain = Math.max(2, Math.floor(dmg * 2));
+        if (!fromPeer) {
+            if (cheeseBuffs.parmesan > 0) {
+                const ft = Math.max(1, Math.floor(gain * LAYERS[state.layer].reward * getValueMult()));
+                state.money += ft; state.totalEarned += ft;
+            } else if (state.bag < maxB) {
+                state.bag = Math.min(maxB, state.bag + gain);
+            }
+            dropSpecialCheese(false);
+            sfx.hit(isCrit);
+            showPopup(isCrit ? `⚡-${fmt(dmg)} KRIT!` : `-${fmt(dmg)}`, isCrit ? "#fde047" : "#f8fafc");
+            if (coopConn?.open) coopConn.send({ type: "hit", dmg, uv: uv ? { x: uv.x, y: uv.y } : null });
+        }
+        if (state.layerHp <= 0) {
+            if (state.layer < LAYERS.length - 1) {
+                state.layer++;
+                state.layerHp = LAYERS[state.layer].hp;
+                resetMoonTexture();
+                sanyiSay(`Szép munka! Áttörtétek a réteget! Jön: ${LAYERS[state.layer].name}!`);
+            } else {
+                state.layerHp = LAYERS[state.layer].hp;
+                sanyiSay("MEGTISZTÍTOTTÁTOK A HOLD-SAJT MAGJÁT! Irány a Prestige Rakéta-Siló!");
+            }
+        }
+        updateHUD();
+    }
+
+    // =========================================================================
+    // 13. ÁLLOMÁS INTERAKCIÓK & SAJT-BULL IVÁS
+    // =========================================================================
+    function drinkSajtBull() {
+        if (state.cans <= 0) { showToast("🥫 Nincs SAJT-BULL-od! Vegyél az automatánál (15 Ft)!", "border-rose-400/60 text-rose-200"); return; }
+        state.cans--;
+        state.stamina = Math.min(getMaxStamina(), state.stamina + getMaxStamina() * 0.70);
+        state.exhausted = false;
+        buffDrink = 12;
+        drinkAnim = 0.9;
+        sfx.drink();
+        showToast("🥫 SAJT-BULL! +70% Energia & +25% Sebesség (12mp)", "border-cyan-400/60 text-cyan-200");
+        updateHUD();
+    }
+
+    function interactStation(id, bulk = false) {
+        if (id === "furnace") {
+            if (state.bag <= 0) { showToast("🎒 Üres a hátizsákod! Kaparj előbb a Holdból!", "border-slate-500 text-slate-300"); return; }
+            const ft = Math.max(1, Math.floor(state.bag * LAYERS[state.layer].reward * getValueMult()));
+            state.bag = 0; state.money += ft; state.totalEarned += ft;
+            sfx.melt();
+            showPopup(`🔥 +${fmt(ft)} Ft!`, "#fbbf24");
+            if (coopConn?.open) coopConn.send({ type: "syncState", state: getSharedState() });
+        } else if (id === "vending") {
+            const qty = bulk ? 5 : 1, price = bulk ? 65 : 15;
+            if (state.cans >= 10) { showToast("🥫 Tele a zsebed (10/10 doboz)!", "border-amber-400/60 text-amber-200"); return; }
+            if (state.money < price) { showToast(`💰 Kell ${price} Ft a SAJT-BULL-hoz!`, "border-rose-400/60 text-rose-200"); return; }
+            state.money -= price; state.cans = Math.min(10, state.cans + qty);
+            sfx.vending();
+            showToast(`🥫 +${qty} SAJT-BULL vásárolva! Nyomj [Q]-t!`, "border-cyan-400/60 text-cyan-200");
+        } else if (id === "cafe") {
+            if (!state.cafeUnlocked) {
+                if (state.money < 1500) { showToast("☕ 1 500 Ft kell Sanyi Kávézójának megnyitásához!", "border-rose-400/60 text-rose-200"); return; }
+                state.money -= 1500; state.cafeUnlocked = true;
+                updateCafeVisuals(); sfx.upgrade();
+                sanyiSay("Na végre megnyílt a Kávézóm! Igazi űr-eszpresszóval várlak titeket!");
+                if (coopConn?.open) coopConn.send({ type: "syncState", state: getSharedState() });
+            } else {
+                if (state.money < 250) { showToast("☕ 250 Ft egy Sanyi Eszpresszó!", "border-rose-400/60 text-rose-200"); return; }
+                state.money -= 250; buffCafe = 45; state.stamina = getMaxStamina(); state.exhausted = false;
+                sfx.drink();
+                showToast("☕ Sanyi Eszpresszó! +50% Sebzés & Végtelen Stamina (45mp)", "border-amber-400/60 text-amber-200");
+                if (coopConn?.open) coopConn.send({ type: "cafeBuff" });
+            }
+        } else if (id === "silo") {
+            if (state.layer < 3) { showToast("🔒 A 4. Hold-rétegtől indítható a Prestige Rakéta!", "border-slate-500 text-slate-300"); return; }
+            const earn = Math.max(1, state.layer - 2);
+            state.stars += earn;
+            state.money = 0; state.bag = 0; state.layer = 0; state.layerHp = LAYERS[0].hp;
+            SKILLS.filter(s => !s.star).forEach(s => state.skills[s.id] = 0);
+            resetMoonTexture(); rebuildTool(); syncDrones();
+            sfx.upgrade();
+            sanyiSay(`PRESTIGE KILÖVÉS! Szereztél ${earn} Arany Sajt-Csillagot! Költsd el a Skill Tree-ben!`);
+            if (coopConn?.open) coopConn.send({ type: "syncState", state: getSharedState() });
+        }
+        updateHUD(); saveGame();
+    }
+
+    // =========================================================================
+    // 14. UI, SANYI RÁDIÓ (ÍRÓGÉP), SKILL TREE, SAJT-HŰTŐ & CO-OP
+    // =========================================================================
+    let radioTimer = null, typeInterval = null;
+    function sanyiSay(msg) {
+        const box = document.getElementById("sanyi-radio");
+        const txt = document.getElementById("sanyi-text");
+        box.classList.remove("hidden"); box.classList.add("sanyi-talking");
+        txt.textContent = "";
+        sfx.radioBeep();
+        clearInterval(typeInterval); clearTimeout(radioTimer);
+        let i = 0;
+        typeInterval = setInterval(() => {
+            txt.textContent += msg[i++];
+            if (i >= msg.length) {
+                clearInterval(typeInterval);
+                box.classList.remove("sanyi-talking");
+                radioTimer = setTimeout(() => box.classList.add("hidden"), 4500);
+            }
+        }, 38);
+    }
+
+    let toastTimer = null;
+    function showToast(msg, cls = "border-amber-400/50 text-amber-100") {
+        const el = document.getElementById("toast-box");
+        el.className = `glass rounded-full px-4 py-1.5 text-xs font-extrabold border ${cls}`;
+        el.textContent = msg; el.classList.remove("hidden");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
+    }
+
+    function showPopup(text, color = "#fde047") {
+        const el = document.createElement("div");
+        el.className = "popup-text text-sm sm:text-base";
+        el.style.left = `${50 + (Math.random() - 0.5) * 8}%`;
+        el.style.top = `${45 + (Math.random() - 0.5) * 6}%`;
+        el.style.color = color; el.textContent = text;
+        document.getElementById("popup-layer").appendChild(el);
+        setTimeout(() => el.remove(), 920);
+    }
+
+    function updateHUD() {
+        document.getElementById("hud-money").textContent = `${fmt(state.money)} Ft`;
+        const debtPct = Math.min(100, (state.totalEarned / DEBT_GOAL) * 100);
+        document.getElementById("hud-debt-pct").textContent = `${debtPct.toFixed(1)}%`;
+        document.getElementById("hud-debt-bar").style.width = `${debtPct}%`;
+        document.getElementById("hud-debt-txt").textContent = `${fmt(state.totalEarned)} / 5 000 000 Ft`;
+
+        const sw = document.getElementById("hud-stars-wrap");
+        if (state.stars > 0) { sw.classList.remove("hidden"); sw.classList.add("flex"); document.getElementById("hud-stars").textContent = state.stars; }
+
+        const L = LAYERS[state.layer] || LAYERS[0];
+        document.getElementById("hud-layer-name").textContent = L.name;
+        document.getElementById("hud-layer-hp").textContent = `${fmt(Math.max(0, state.layerHp))} / ${fmt(L.hp)} HP`;
+        document.getElementById("hud-layer-bar").style.width = `${Math.max(0, Math.min(100, (state.layerHp / L.hp) * 100))}%`;
+
+        const maxS = getMaxStamina(), sPct = Math.max(0, Math.min(100, (state.stamina / maxS) * 100));
+        document.getElementById("hud-stam-txt").textContent = `${Math.floor(state.stamina)} / ${maxS}`;
+        document.getElementById("hud-stam-bar").style.width = `${sPct}%`;
+        document.getElementById("exhaust-vignette").style.opacity = state.exhausted ? "1" : "0";
+
+        const maxB = getMaxBag(), bPct = Math.max(0, Math.min(100, (state.bag / maxB) * 100));
+        document.getElementById("hud-bag-txt").textContent = `${fmt(state.bag)} / ${fmt(maxB)}`;
+        document.getElementById("hud-bag-bar").style.width = `${bPct}%`;
+        document.getElementById("hud-cans").textContent = `${state.cans}/10`;
+
+        const bWrap = document.getElementById("hud-buffs");
+        const tags = [];
+        if (buffDrink > 0) tags.push(`<span class="px-2 py-0.5 rounded-lg bg-cyan-950/90 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold">🥫 ${Math.ceil(buffDrink)}s</span>`);
+        if (buffCafe > 0) tags.push(`<span class="px-2 py-0.5 rounded-lg bg-amber-950/90 text-amber-300 border border-amber-500/40 text-[10px] font-bold">☕ ${Math.ceil(buffCafe)}s</span>`);
+        SPECIAL_CHEESES.forEach(c => {
+            if (cheeseBuffs[c.id] > 0) tags.push(`<span class="px-2 py-0.5 rounded-lg border text-[10px] font-bold ${c.badge}">${c.icon} ${Math.ceil(cheeseBuffs[c.id])}s</span>`);
+        });
+        bWrap.innerHTML = tags.join("");
+        bWrap.classList.toggle("hidden", tags.length === 0);
+    }
+
+    function renderCheeseBar() {
+        const bar = document.getElementById("hud-cheese-bar");
+        bar.innerHTML = "";
+        SPECIAL_CHEESES.forEach((c, idx) => {
+            const cnt = state.cheeseInv[c.id] || 0, active = cheeseBuffs[c.id] > 0;
+            const btn = document.createElement("button");
+            btn.title = `${c.name}: ${c.desc}`;
+            btn.className = `relative w-11 h-11 rounded-xl border flex flex-col items-center justify-center transition active:scale-90 ${
+                active ? "bg-yellow-500/30 border-yellow-300 shadow-lg" :
+                cnt > 0 ? "bg-slate-900/90 hover:bg-slate-800 border-slate-600" :
+                "bg-slate-950/60 border-slate-800/70 opacity-45"
+            }`;
+            btn.innerHTML = `<span class="text-lg leading-none">${c.icon}</span><span class="absolute top-0.5 left-1 text-[9px] font-mono-num font-black text-slate-400">${c.key}</span><span class="absolute bottom-0.5 right-1 text-[10px] font-mono-num font-black ${cnt > 0 ? "text-amber-300" : "text-slate-500"}">${cnt}</span>`;
+            btn.onclick = () => eatSpecialCheese(idx);
+            bar.appendChild(btn);
+        });
+    }
+
+    function renderFridgeModal() {
+        const grid = document.getElementById("fridge-grid");
+        grid.innerHTML = "";
+        SPECIAL_CHEESES.forEach((c, idx) => {
+            const cnt = state.cheeseInv[c.id] || 0;
+            const card = document.createElement("div");
+            card.className = "bg-slate-900/85 border border-slate-700/80 rounded-2xl p-3.5 flex flex-col justify-between gap-2.5";
+            card.innerHTML = `
+                <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-10 h-10 rounded-xl bg-slate-950 border border-slate-700 flex items-center justify-center text-2xl">${c.icon}</div>
+                        <div>
+                            <div class="font-extrabold text-sm text-white">${c.name}</div>
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300/90">${c.rarity} • Gomb: [${c.key}]</div>
+                        </div>
+                    </div>
+                    <span class="font-mono-num text-xs font-black px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-amber-300">${cnt} db</span>
+                </div>
+                <p class="text-xs text-slate-300 leading-snug">${c.desc}</p>
+                <button class="w-full py-2 rounded-xl text-xs font-black transition ${cnt > 0 ? "bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 cursor-pointer" : "bg-slate-800 text-slate-500 cursor-not-allowed"}">${cnt > 0 ? `🍽️ Megevés (${c.dur} mp)` : "Üres"}</button>
+            `;
+            if (cnt > 0) card.querySelector("button").onclick = () => eatSpecialCheese(idx);
+            grid.appendChild(card);
+        });
+    }
+
+    function renderSkillTree() {
+        document.getElementById("skill-money").textContent = `${fmt(state.money)} Ft`;
+        document.getElementById("skill-stars").textContent = `⭐ ${state.stars}`;
+        const grid = document.getElementById("skill-grid");
+        grid.innerHTML = "";
+        const titles = ["🔨 Erő & Szerszám", "⚡ Állóképesség", "🎒 Hátizsák & Drón", "⭐ Prestige"];
+        for (let b = 0; b < 4; b++) {
+            const col = document.createElement("div");
+            col.className = "flex flex-col gap-3";
+            col.innerHTML = `<div class="text-xs font-black uppercase tracking-wider text-center text-amber-300 pb-1 border-b border-slate-800">${titles[b]}</div>`;
+            SKILLS.filter(s => s.branch === b).forEach(s => {
+                const lvl = sk(s.id), isMax = lvl >= s.max, cost = getSkillCost(s);
+                const unlocked = !s.req || sk(s.req) > 0;
+                const canBuy = unlocked && !isMax && (s.star ? state.stars >= cost : state.money >= cost);
+                const card = document.createElement("div");
+                card.id = `sk-node-${s.id}`;
+                card.className = `rounded-2xl p-3 border transition ${!unlocked ? "bg-slate-950/50 border-slate-800 opacity-50" : canBuy ? "bg-slate-900/95 border-emerald-400/70 shadow-lg" : "bg-slate-900/80 border-slate-700/80"}`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-1 mb-1">
+                        <span class="font-extrabold text-xs text-white">${s.icon} ${s.name}</span>
+                        <span class="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-950 text-cyan-300">${lvl}/${s.max}</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 leading-snug mb-2">${s.desc}</p>
+                    <button class="w-full py-1.5 rounded-xl font-mono-num text-xs font-black ${isMax ? "bg-indigo-950 text-indigo-300" : canBuy ? "bg-emerald-400 hover:bg-emerald-300 text-slate-950 cursor-pointer" : "bg-slate-800 text-slate-500 cursor-not-allowed"}">${isMax ? "MAX" : s.star ? `⭐ ${cost}` : `${fmt(cost)} Ft`}</button>
+                `;
+                if (canBuy) {
+                    card.querySelector("button").onclick = () => {
+                        if (s.star) state.stars -= cost; else state.money -= cost;
+                        state.skills[s.id] = lvl + 1;
+                        sfx.upgrade(); rebuildTool(); syncDrones(); renderSkillTree(); updateHUD(); saveGame();
+                        if (coopConn?.open) coopConn.send({ type: "syncState", state: getSharedState() });
+                    };
+                }
+                col.appendChild(card);
+            });
+            grid.appendChild(col);
+        }
+        // SVG vonalak összekötése
+        requestAnimationFrame(() => {
+            const svg = document.getElementById("skill-svg");
+            const pRect = svg.parentElement.getBoundingClientRect();
+            svg.innerHTML = "";
+            SKILLS.forEach(s => {
+                if (!s.req) return;
+                const a = document.getElementById(`sk-node-${s.req}`), b = document.getElementById(`sk-node-${s.id}`);
+                if (!a || !b) return;
+                const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+                const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                line.setAttribute("x1", ra.left - pRect.left + ra.width / 2);
+                line.setAttribute("y1", ra.bottom - pRect.top);
+                line.setAttribute("x2", rb.left - pRect.left + rb.width / 2);
+                line.setAttribute("y2", rb.top - pRect.top);
+                line.setAttribute("stroke", sk(s.req) > 0 ? "#fbbf24" : "#334155");
+                line.setAttribute("stroke-width", "3");
+                svg.appendChild(line);
+            });
+        });
+    }
+
+    // =========================================================================
+    // 15. ONLINE CO-OP (PEERJS)
+    // =========================================================================
+    let peer = null, coopConn = null, lastPosSend = 0;
+    function getSharedState() {
+        return { money: state.money, totalEarned: state.totalEarned, stars: state.stars, layer: state.layer, layerHp: state.layerHp, cafeUnlocked: state.cafeUnlocked, skills: state.skills };
+    }
+    function applySharedState(s) {
+        Object.assign(state, s);
+        updateCafeVisuals(); rebuildTool(); syncDrones(); updateHUD();
+    }
+    function bindCoop(conn, code) {
+        coopConn = conn;
+        conn.on("open", () => {
+            document.getElementById("coop-dot").className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+            document.getElementById("coop-status").textContent = `✅ Csatlakozva! Szoba: ${code}`;
+            document.getElementById("btn-disconnect").classList.remove("hidden");
+            conn.send({ type: "profile", profile: state.profile });
+            conn.send({ type: "syncState", state: getSharedState() });
+        });
+        conn.on("data", (d) => {
+            if (!d) return;
+            if (d.type === "profile") {
+                if (peerAvatar) scene.remove(peerAvatar);
+                peerAvatar = createGoofyAvatar(d.profile.color, d.profile.hat);
+                scene.add(peerAvatar);
+            } else if (d.type === "pos" && peerAvatar) {
+                peerAvatar.position.set(d.x, d.y - 1.75, d.z);
+                peerAvatar.rotation.y = d.yaw + Math.PI;
+            } else if (d.type === "hit") {
+                applyMoonHit(d.dmg, d.uv, null, false, true);
+            } else if (d.type === "syncState") {
+                applySharedState(d.state);
+            } else if (d.type === "cafeBuff") {
+                buffCafe = 45; state.stamina = getMaxStamina();
+                showToast("☕ A broskid főzött neked egy Sanyi Eszpresszót!", "border-amber-400/60 text-amber-200");
+            }
+        });
+        conn.on("close", () => {
+            document.getElementById("coop-dot").className = "w-2 h-2 rounded-full bg-slate-300";
+            document.getElementById("coop-status").textContent = "🔌 Kapcsolat megszakadt.";
+            if (peerAvatar) { scene.remove(peerAvatar); peerAvatar = null; }
+        });
+    }
+
+    document.getElementById("btn-host").onclick = () => {
+        const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        let code = ""; for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+        if (peer) peer.destroy();
+        peer = new Peer(`holdsajt-${code}`);
+        peer.on("open", () => {
+            document.getElementById("host-code").textContent = code;
+            document.getElementById("host-code-wrap").classList.remove("hidden");
+            document.getElementById("coop-status").textContent = `📡 Várakozás a broskira (${code})...`;
+        });
+        peer.on("connection", (c) => bindCoop(c, code));
+    };
+    document.getElementById("btn-copy-code").onclick = () => {
+        const t = document.createElement("textarea"); t.value = document.getElementById("host-code").textContent;
+        document.body.appendChild(t); t.select(); document.execCommand("copy"); document.body.removeChild(t);
+        showToast("📋 Szobakód másolva!");
+    };
+    document.getElementById("btn-join").onclick = () => {
+        const code = document.getElementById("join-input").value.trim().toUpperCase();
+        if (code.length !== 4) return;
+        if (peer) peer.destroy();
+        peer = new Peer();
+        peer.on("open", () => bindCoop(peer.connect(`holdsajt-${code}`, { reliable: true }), code));
+    };
+    document.getElementById("btn-disconnect").onclick = () => { if (coopConn) coopConn.close(); if (peer) peer.destroy(); };
+
+    // =========================================================================
+    // 16. MODÁLOK, BILLENTYŰZET, GRAFIKA & MENTÉS
+    // =========================================================================
+    function closeAllModals() { ["modal-skills", "modal-char", "modal-coop", "modal-fridge"].forEach(id => document.getElementById(id).classList.add("hidden")); }
+    function toggleModal(id) {
+        const el = document.getElementById(id), wasHidden = el.classList.contains("hidden");
+        closeAllModals();
+        if (wasHidden) {
+            el.classList.remove("hidden");
+            if (document.pointerLockElement) document.exitPointerLock();
+            if (id === "modal-skills") renderSkillTree();
+            if (id === "modal-fridge") renderFridgeModal();
+            if (id === "modal-char") {
+                document.getElementById("char-name").value = state.profile.name;
+                document.getElementById("char-color").value = state.profile.color;
+                document.getElementById("char-hat").value = state.profile.hat;
+                document.getElementById("sens-slider").value = state.settings.sens;
+                document.getElementById("sens-val").textContent = `${state.settings.sens}x`;
+            }
+        }
+    }
+
+    function applyGraphics(level) {
+        state.settings.gfx = level;
+        renderer.shadowMap.enabled = level !== "KÖZEPES";
+        useBloom = level === "ULTRA" && composer !== null;
+        renderer.setPixelRatio(level === "ULTRA" ? Math.min(window.devicePixelRatio || 1, 2) : (level === "MAGAS" ? 1.25 : 1));
+        document.querySelectorAll(".gfx-btn").forEach(b => {
+            const on = b.dataset.gfx === level;
+            b.className = `gfx-btn py-2 rounded-xl text-xs font-extrabold border ${on ? "border-amber-400 bg-amber-500/25 text-amber-200" : "border-slate-700 bg-slate-800 text-slate-300"}`;
+        });
+    }
+
+    document.getElementById("btn-open-fridge").onclick = () => toggleModal("modal-fridge");
+    document.getElementById("btn-open-skills").onclick = () => toggleModal("modal-skills");
+    document.getElementById("btn-open-char").onclick = () => toggleModal("modal-char");
+    document.getElementById("btn-open-coop").onclick = () => toggleModal("modal-coop");
+    ["close-fridge", "close-skills", "close-char", "close-coop"].forEach(id => document.getElementById(id).onclick = closeAllModals);
+
+    document.getElementById("sens-slider").oninput = (e) => {
+        state.settings.sens = parseFloat(e.target.value);
+        document.getElementById("sens-val").textContent = `${state.settings.sens.toFixed(1)}x`;
+    };
+    document.querySelectorAll(".gfx-btn").forEach(b => b.onclick = () => { applyGraphics(b.dataset.gfx); saveGame(); });
+    document.getElementById("btn-mute").onclick = (e) => {
+        state.settings.muted = !state.settings.muted;
+        e.target.textContent = state.settings.muted ? "🔇 Hangok: KI" : "🔊 Hangok: BE";
+        saveGame();
+    };
+    ["char-name", "char-color", "char-hat"].forEach(id => {
+        document.getElementById(id).onchange = () => {
+            state.profile.name = document.getElementById("char-name").value || "Broski";
+            state.profile.color = document.getElementById("char-color").value;
+            state.profile.hat = document.getElementById("char-hat").value;
+            scene.remove(myAvatar); myAvatar = createGoofyAvatar(state.profile.color, state.profile.hat); scene.add(myAvatar);
+            if (coopConn?.open) coopConn.send({ type: "profile", profile: state.profile });
+            saveGame();
+        };
+    });
+
+    function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {} }
+    function loadGame() {
+        try {
+            const raw = localStorage.getItem(SAVE_KEY);
+            if (raw) {
+                const p = JSON.parse(raw);
+                Object.assign(state, p);
+                state.skills = Object.assign({}, state.skills, p.skills || {});
+                state.cheeseInv = Object.assign({ mozzarella: 1, cheddar: 1, emmental: 0, roquefort: 0, parmesan: 0, camembert: 0 }, p.cheeseInv || {});
+            }
+        } catch (e) {}
+    }
+
+    document.getElementById("btn-export").onclick = () => {
+        const t = document.createElement("textarea"); t.value = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+        document.body.appendChild(t); t.select(); document.execCommand("copy"); document.body.removeChild(t);
+        showToast("📋 Mentéskód a vágólapra másolva!");
+    };
+    document.getElementById("btn-import").onclick = () => {
+        try {
+            const p = JSON.parse(decodeURIComponent(escape(atob(document.getElementById("import-box").value.trim()))));
+            Object.assign(state, p); saveGame(); location.reload();
+        } catch (e) { showToast("⚠️ Hibás mentéskód!", "border-rose-500 text-rose-200"); }
+    };
+    document.getElementById("btn-wipe").onclick = () => { localStorage.removeItem(SAVE_KEY); location.reload(); };
+
+    window.addEventListener("keydown", (e) => {
+        if (document.activeElement?.tagName === "INPUT") return;
+        keys[e.code] = true;
+        if (inCutscene && e.code === "Space") { finishCutscene(); return; }
+        if (!gameStarted || inCutscene) return;
+        if (e.code === "Tab" || e.code === "KeyB") { e.preventDefault(); toggleModal("modal-skills"); }
+        else if (e.code === "KeyI") toggleModal("modal-fridge");
+        else if (e.code === "KeyC") toggleModal("modal-char");
+        else if (e.code === "KeyM") toggleModal("modal-coop");
+        else if (e.code === "Escape") closeAllModals();
+        else if (e.code === "KeyQ") drinkSajtBull();
+        else if (e.code === "Digit1") eatSpecialCheese(0);
+        else if (e.code === "Digit2") eatSpecialCheese(1);
+        else if (e.code === "Digit3") eatSpecialCheese(2);
+        else if (e.code === "Digit4") eatSpecialCheese(3);
+        else if (e.code === "Digit5") eatSpecialCheese(4);
+        else if (e.code === "Digit6") eatSpecialCheese(5);
+        else if (e.code === "KeyV") { player.thirdPerson = !player.thirdPerson; showToast(player.thirdPerson ? "🎥 3rd-Person Nézet" : "🎥 1st-Person Nézet"); }
+        else if (e.code === "KeyF") { sfx.honk(); honkSpin = 1.0; showPopup("📯 HONK!", "#f472b6"); }
+        else if (e.code === "KeyE" && nearStation) interactStation(nearStation.id, false);
+        else if (e.code === "KeyR" && nearStation && nearStation.id === "vending") interactStation("vending", true);
+    });
+    window.addEventListener("keyup", (e) => { keys[e.code] = false; });
+
+    // =========================================================================
+    // 17. CUTSCENE & INDÍTÁS (100% EGYENES KAMERA!)
+    // =========================================================================
+    function startCutscene() {
+        sfx.init();
+        gameStarted = true; inCutscene = true; cutsceneT = 0;
+        document.getElementById("start-overlay").classList.add("hidden");
+        document.getElementById("cutscene-bar").classList.remove("hidden");
+        cutRocket.visible = true;
+    }
+
+    function finishCutscene() {
+        inCutscene = false; cutRocket.visible = false;
+        document.getElementById("cutscene-bar").classList.add("hidden");
+        document.getElementById("hud-root").classList.remove("hidden");
+        // SZIGORÚAN 0-ra állítva minden tengely, zéró dőlés!
+        player.yaw = 0; player.pitch = 0;
+        camera.rotation.order = "YXZ";
+        camera.rotation.set(0, 0, 0);
+        sanyiSay("Üdv a Hold-bázison! 5 000 000 Ft a tartozás! Kaptál 2 ajándék sajtot [1]-[2], a SAJT-BULL csak 15 Ft!");
+        renderCheeseBar(); updateHUD(); lockPointer();
+    }
+
+    document.getElementById("btn-start-cutscene").onclick = startCutscene;
+    document.getElementById("btn-start-fast").onclick = () => { sfx.init(); gameStarted = true; document.getElementById("start-overlay").classList.add("hidden"); finishCutscene(); };
+    document.getElementById("btn-skip-cutscene").onclick = finishCutscene;
+
+    // =========================================================================
+    // 18. FŐ 60FPS ANIMÁCIÓS CIKLUS
+    // =========================================================================
+    let lastTime = performance.now(), autoMeltT = 0;
+
+    function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        const tSec = now * 0.001;
+
+        // Háttér & állomás animációk
+        starField.rotation.y += dt * 0.008;
+        spaceDust.rotation.y -= dt * 0.015;
+        gasGiant.rotation.y += dt * 0.03;
+        earth.rotation.y += dt * 0.05;
+        animRefs.gears.forEach(g => g.rotation.x += dt * 1.8);
+        animRefs.pistons.forEach(p => p.mesh.position.y = p.baseY + Math.sin(tSec * 5) * 0.25);
+        animRefs.furnaceGlow.material.emissiveIntensity = 1.8 + Math.sin(tSec * 6) * 0.4;
+        if (animRefs.cafeCup && state.cafeUnlocked) animRefs.cafeCup.rotation.y += dt * 1.4;
+        if (animRefs.radar) animRefs.radar.rotation.y += dt * 1.1;
+
+        // Hullócsillag
+        shootTimer -= dt;
+        if (shootTimer <= 0) {
+            shootTimer = 6 + Math.random() * 7;
+            shootingStar.position.set((Math.random()-0.5)*140, 65 + Math.random()*30, -90);
+            shootVel.set((Math.random()-0.5)*40, -25, 10);
+            shootingStar.visible = true;
+        }
+        if (shootingStar.visible) {
+            shootingStar.position.addScaledVector(shootVel, dt);
+            if (shootingStar.position.y < 10) shootingStar.visible = false;
+        }
+
+        // Cutscene animáció
+        if (inCutscene) {
+            cutsceneT += dt;
+            const cap = document.getElementById("cutscene-caption");
+            if (cutsceneT < 3.5) {
+                cap.textContent = "📻 Sanyi bácsi: 5 000 000 Ft az albérlet-tartozás! Irány a Hold-Sajt!";
+                cutRocket.position.set(0, 38 - cutsceneT * 9.5, 10);
+                camera.position.set(14, 14, 28);
+                camera.lookAt(cutRocket.position);
+            } else if (cutsceneT < 7.0) {
+                cap.textContent = "🚀 *BUMM!* Leszálltatok a Hold-bázison! Kaparjátok le a penészt!";
+                cutRocket.position.set(0, 2.2, 10);
+                camera.position.lerp(new THREE.Vector3(0, 6, 22), dt * 2);
+                camera.lookAt(MOON_POS);
+            } else {
+                finishCutscene();
+            }
+            if (useBloom && composer) composer.render(); else renderer.render(scene, camera);
+            return;
+        }
+
+        // Buffok visszaszámlálása
+        if (buffDrink > 0) buffDrink = Math.max(0, buffDrink - dt);
+        if (buffCafe > 0) buffCafe = Math.max(0, buffCafe - dt);
+        let cChanged = false;
+        SPECIAL_CHEESES.forEach(c => {
+            if (cheeseBuffs[c.id] > 0) {
+                cheeseBuffs[c.id] = Math.max(0, cheeseBuffs[c.id] - dt);
+                if (cheeseBuffs[c.id] === 0) cChanged = true;
+            }
+        });
+        if (cChanged) renderCheeseBar();
+
+        // Sajt aura (roll = 0!)
+        const cVig = document.getElementById("cheese-vignette");
+        if (cheeseBuffs.camembert > 0) { cVig.style.background = "radial-gradient(circle, transparent 55%, rgba(250,204,21,0.35) 100%)"; cVig.style.opacity = "1"; }
+        else if (cheeseBuffs.roquefort > 0) { cVig.style.background = `radial-gradient(circle, transparent 52%, hsla(${Math.floor((tSec*120)%360)},90%,55%,0.32) 100%)`; cVig.style.opacity = "1"; }
+        else if (cheeseBuffs.mozzarella > 0) { cVig.style.background = "radial-gradient(circle, transparent 55%, rgba(56,189,248,0.32) 100%)"; cVig.style.opacity = "1"; }
+        else cVig.style.opacity = "0";
+
+        // Mini-eventek
+        if (gameStarted) {
+            if (!activeEvent) {
+                nextEventTimer -= dt;
+                if (nextEventTimer <= 0) { startMiniEvent(); nextEventTimer = 55 + Math.random() * 20; }
+            } else {
+                activeEvent.time -= dt;
+                document.getElementById("event-banner-timer").textContent = `${Math.ceil(activeEvent.time)}s`;
+                for (let i = eventObjs.length - 1; i >= 0; i--) {
+                    const ev = eventObjs[i];
+                    if (ev.kind === "meteor" || ev.kind === "bubble") {
+                        ev.mesh.rotation.y += dt * 2;
+                        if (cheeseBuffs.parmesan > 0 && ev.mesh.position.distanceTo(player.pos) < 18) ev.mesh.position.lerp(player.pos, Math.min(1, dt * 5));
+                        if (ev.mesh.position.distanceTo(player.pos) < 2.6) {
+                            const b = Math.max(60, Math.floor(getDamage() * 14 * getValueMult()));
+                            state.money += b; state.totalEarned += b;
+                            sfx.upgrade(); showPopup(`+${fmt(b)} Ft!`, "#fde047");
+                            if (ev.kind === "meteor") dropSpecialCheese(true);
+                            scene.remove(ev.mesh); eventObjs.splice(i, 1);
+                        }
+                    } else if (ev.kind === "rat") {
+                        ev.mesh.position.addScaledVector(ev.vel, dt);
+                        if (Math.abs(ev.mesh.position.x) > 25) ev.vel.x *= -1;
+                        if (ev.mesh.position.z < 2 || ev.mesh.position.z > 28) ev.vel.z *= -1;
+                    }
+                }
+                if (activeEvent.time <= 0) {
+                    activeEvent = null;
+                    document.getElementById("event-banner").classList.add("hidden");
+                    eventObjs.forEach(o => scene.remove(o.mesh)); eventObjs.length = 0;
+                }
+            }
+        }
+
+        // 3D Drónok + Auto-Olvasztó
+        drones3D.forEach(d => {
+            d.angle += dt * 1.1;
+            d.mesh.position.set(MOON_POS.x + Math.cos(d.angle) * (MOON_RADIUS + 2.5), MOON_POS.y + Math.sin(d.angle * 2) * 3, MOON_POS.z + Math.sin(d.angle) * (MOON_RADIUS + 2.5));
+            d.timer -= dt;
+            if (d.timer <= 0 && gameStarted) { d.timer = 1.0; applyMoonHit(Math.max(1, Math.floor(getDamage() * 0.5)), null, d.mesh.position, false, false); }
+        });
+        if (sk("autoMelt") > 0 && state.bag > 0 && gameStarted) {
+            autoMeltT += dt;
+            if (autoMeltT >= 5) {
+                autoMeltT = 0;
+                const amt = Math.max(1, Math.floor(state.bag * 0.15 * sk("autoMelt")));
+                const take = Math.min(state.bag, amt);
+                state.bag -= take;
+                const ft = Math.max(1, Math.floor(take * LAYERS[state.layer].reward * getValueMult()));
+                state.money += ft; state.totalEarned += ft;
+            }
+        }
+
+        // Játékos mozgás & ütközés
+        if (gameStarted) {
+            const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+            const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+            const move = new THREE.Vector3();
+            if (keys["KeyW"]) move.add(forward);
+            if (keys["KeyS"]) move.sub(forward);
+            if (keys["KeyD"]) move.add(right);
+            if (keys["KeyA"]) move.sub(right);
+
+            const wantsSprint = keys["ShiftLeft"] && move.lengthSq() > 0 && (state.stamina > 1 || hasInfStamina()) && !state.exhausted;
+            const speed = (wantsSprint ? 15.5 : 9.5) * (buffDrink > 0 ? 1.25 : 1) * (cheeseBuffs.mozzarella > 0 ? 1.6 : 1);
+            if (move.lengthSq() > 0) {
+                move.normalize().multiplyScalar(speed * dt);
+                player.pos.x += move.x; player.pos.z += move.z;
+                walkBob += dt * (wantsSprint ? 14 : 9);
+            }
+            resolveCollisions(player.pos, PLAYER_RADIUS);
+
+            const isLowGrav = activeEvent?.type === "gravity" || cheeseBuffs.emmental > 0;
+            const grav = cheeseBuffs.emmental > 0 ? 8.5 : (activeEvent?.type === "gravity" ? 11 : 26);
+            if (keys["Space"] && player.onGround) {
+                player.vel.y = cheeseBuffs.emmental > 0 ? 15.5 : (isLowGrav ? 11 : 11.5);
+                player.onGround = false;
+            }
+            player.vel.y -= grav * dt;
+            player.pos.y += player.vel.y * dt;
+            if (player.pos.y <= 1.75) { player.pos.y = 1.75; player.vel.y = 0; player.onGround = true; }
+
+            if (wantsSprint && !hasInfStamina()) {
+                state.stamina = Math.max(0, state.stamina - dt * 11);
+                lastStamUse = now;
+                if (state.stamina <= 0) state.exhausted = true;
+            } else if (!isMouseDown && now - lastStamUse >= 3000) {
+                const maxS = getMaxStamina();
+                if (state.stamina < maxS) {
+                    state.stamina = Math.min(maxS, state.stamina + getStaminaRegen() * dt);
+                    if (state.exhausted && state.stamina >= maxS * 0.22) state.exhausted = false;
+                }
+            }
+
+            if (isMouseDown) tryMine(false);
+
+            // Közeli állomás ellenőrzés
+            nearStation = null;
+            for (const st of stations) {
+                if (Math.hypot(player.pos.x - st.pos.x, player.pos.z - st.pos.z) <= st.range) { nearStation = st; break; }
+            }
+            const pBox = document.getElementById("interact-prompt");
+            if (nearStation) { document.getElementById("interact-text").textContent = nearStation.label(); pBox.classList.remove("hidden"); }
+            else pBox.classList.add("hidden");
+
+            // Co-op pozíció küldése
+            if (coopConn?.open && now - lastPosSend > 50) {
+                lastPosSend = now;
+                coopConn.send({ type: "pos", x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw });
+            }
+        }
+
+        // Kamera (100% ZERO-TILT, roll = 0!)
+        if (honkSpin > 0) honkSpin = Math.max(0, honkSpin - dt * 2.2);
+        if (recoilPitch > 0.001) recoilPitch *= Math.pow(0.01, dt); else recoilPitch = 0;
+
+        myAvatar.position.set(player.pos.x, player.pos.y - 1.75, player.pos.z);
+        myAvatar.rotation.y = player.yaw + Math.PI + honkSpin * Math.PI * 2;
+        if (myAvatar.userData.hatG?.userData.prop) myAvatar.userData.hatG.userData.prop.rotation.y += dt * 14;
+        myAvatar.visible = player.thirdPerson;
+        fpsTool.visible = !player.thirdPerson;
+
+        if (player.thirdPerson) {
+            camera.position.copy(player.pos).add(new THREE.Vector3(Math.sin(player.yaw) * 5.2, 2.2, Math.cos(player.yaw) * 5.2));
+            camera.lookAt(player.pos.x, player.pos.y + 0.3, player.pos.z);
+            camera.rotation.z = 0;
+        } else {
+            const bobY = (keys["KeyW"] || keys["KeyS"] || keys["KeyA"] || keys["KeyD"]) && player.onGround ? Math.sin(walkBob) * 0.05 : 0;
+            camera.position.set(player.pos.x, player.pos.y + bobY, player.pos.z);
+            camera.rotation.order = "YXZ";
+            camera.rotation.y = player.yaw;
+            camera.rotation.x = player.pitch + recoilPitch;
+            camera.rotation.z = 0;
+        }
+
+        // 3D szerszám, ivás & evés animációk
+        if (toolSwing > 0) toolSwing = Math.max(0, toolSwing - dt * 6.5);
+        fpsTool.rotation.x = -Math.sin(toolSwing * Math.PI) * 0.95 - (state.exhausted ? 0.35 : 0);
+        if (toolParts.piston) toolParts.piston.position.y = 0.65 + Math.sin(tSec * 22) * 0.04;
+        if (toolParts.plasma) toolParts.plasma.material.emissiveIntensity = 1.8 + Math.sin(tSec * 12) * 0.6;
+        if (toolParts.rings) toolParts.rings.forEach((r, i) => { r.rotation.x += dt * (2 + i); r.rotation.y += dt * (3 - i * 0.5); });
+
+        if (drinkAnim > 0) {
+            drinkAnim = Math.max(0, drinkAnim - dt);
+            drinkCan.visible = true;
+            const arc = Math.sin((1 - drinkAnim / 0.9) * Math.PI);
+            drinkCan.position.set(-0.34 + arc * 0.18, -0.62 + arc * 0.42, -0.52);
+            drinkCan.rotation.z = -arc * 1.1;
+            if (drinkAnim <= 0) drinkCan.visible = false;
+        }
+        if (eatAnim > 0) {
+            eatAnim = Math.max(0, eatAnim - dt);
+            eatCheeseMesh.visible = true;
+            const arc = Math.sin((1 - eatAnim / 0.85) * Math.PI);
+            eatCheeseMesh.position.set(-0.34 + arc * 0.22, -0.62 + arc * 0.44, -0.50);
+            eatCheeseMesh.rotation.y += dt * 6; eatCheeseMesh.rotation.x = arc * 0.8;
+            if (eatAnim <= 0) eatCheeseMesh.visible = false;
+        }
+
+        // 3D Szilánkok fizikája
+        for (let i = shards.length - 1; i >= 0; i--) {
+            const s = shards[i]; s.life -= dt;
+            if (s.life <= 0) { scene.remove(s.mesh); shards.splice(i, 1); continue; }
+            s.vel.y -= 18 * dt;
+            s.mesh.position.addScaledVector(s.vel, dt);
+            s.mesh.rotation.x += dt * 7; s.mesh.rotation.y += dt * 5;
+            s.mesh.scale.setScalar(Math.max(0.01, s.life));
+        }
+
+        updateHUD();
+        if (useBloom && composer) composer.render(); else renderer.render(scene, camera);
+    }
+
+    window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 19. INDÍTÁS
+    // =========================================================================
+    window.onload = () => {
+        loadGame();
+        resetMoonTexture();
+        updateCafeVisuals();
+        rebuildTool();
+        syncDrones();
+        applyGraphics(state.settings.gfx);
+        renderCheeseBar();
+        updateHUD();
+        setInterval(saveGame, 10000);
+        requestAnimationFrame(animate);
+    };
+    </script>
+</body>
+</html>
